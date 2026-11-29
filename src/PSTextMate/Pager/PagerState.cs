@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Pager;
 
 internal readonly record struct PagerHit(int Line, int Start, int Length);
 

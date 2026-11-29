@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Pager;
 
 /// <summary>Disk-backed history and width index. Only a bounded set of decoded lines remains in memory.</summary>
 internal sealed partial class PagerSpool : IPagerSource, IDisposable {

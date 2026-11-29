@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Composition;
 
 public enum TextAlignment { Left, Center, Right }
 public enum PanelBorder { Rounded, Square, DoubleLine, None }

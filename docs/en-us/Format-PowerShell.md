@@ -9,7 +9,7 @@ schema: 2.0.0
 
 ## SYNOPSIS
 
-Renders PowerShell code using TextMate grammars and returns a PSTextMate.Core.HighlightedDocument result for display or programmatic use.
+Renders PowerShell code using TextMate grammars and returns a PSTextMate.Documents.HighlightedDocument result for display or programmatic use.
 
 ## SYNTAX
 
@@ -103,7 +103,7 @@ HelpMessage: ''
 Selects Text (default), Spectre, Fullscreen, or Html. Html returns an escaped HTML fragment as a string. Text returns a source-preserving HighlightedDocument displayed directly as ANSI or plain text. Spectre and Fullscreen return native framework objects. TextMate ships their lightweight adapters and automatically imports an installed PwshSpectreConsole or fullscreen module when explicitly requested. A build with -Renderer can bundle the optional UI runtime instead. Every format uses the same rich Markdown, styles, links, wrapping and line numbers at the same Width and theme. Alternate selects Markdown source highlighting for every format. The shared image decoder is optional and independent of OutputFormat.
 
 ```yaml
-Type: PSTextMate.Core.OutputFormat
+Type: PSTextMate.Rendering.OutputFormat
 DefaultValue: ''
 SupportsWildcards: false
 Aliases: []
@@ -202,7 +202,7 @@ Accepts textual input representing PowerShell source.
 
 ## OUTPUTS
 
-### PSTextMate.Core.HighlightedDocument
+### PSTextMate.Documents.HighlightedDocument
 
 Returns the highlighted representation of the input source as a `HighlightedDocument` object.
 

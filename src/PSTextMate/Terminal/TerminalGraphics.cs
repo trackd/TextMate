@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal;
 
 /// <summary>Terminal graphics capabilities, from <see cref="TerminalCapabilities"/>.</summary>
 public readonly record struct TerminalGraphics(bool Sixel, int CellWidth, int CellHeight, bool Kitty = false, bool InlineImage = false) {

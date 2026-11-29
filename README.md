@@ -83,7 +83,7 @@ The default build contains the managed highlighting engine, built-in renderer, a
 pwsh.exe -NoProfile -Command { & .\build.ps1 -Renderer Spectre, XenoAtom }
 ```
 
-TextMate detects the terminal's image support the way the Sixel module does. Environment variables identify the terminal. The first TextMate command that owns console input also sends one short, fenced query batch: Kitty graphics, the terminal version, cell and window size, and device attributes. That means the console host, outside the prompt, PSReadLine and tab completion, with no redirection and no pending keys. The answer is cached for the session and queried again only after the window is resized. Rendering only reads the cache. Inspect it with `[PSTextMate.Core.TerminalCapabilities]::Current`, or override it with `::Set(...)` behind a multiplexer that hides the terminal, and `::Reset()` to detect again.
+TextMate detects the terminal's image support the way the Sixel module does. Environment variables identify the terminal. The first TextMate command that owns console input also sends one short, fenced query batch: Kitty graphics, the terminal version, cell and window size, and device attributes. That means the console host, outside the prompt, PSReadLine and tab completion, with no redirection and no pending keys. The answer is cached for the session and queried again only after the window is resized. Rendering only reads the cache. Inspect it with `[PSTextMate.Terminal.TerminalCapabilities]::Current`, or override it with `::Set(...)` behind a multiplexer that hides the terminal, and `::Reset()` to detect again.
 
 Terminals that decode images themselves need no other module. TextMate frames the original file and sends it as PNG through the Kitty graphics protocol, or as PNG, JPEG or GIF through iTerm2 inline images (WezTerm, VS Code, mintty). It sizes it in cells from the image header, keeping its aspect ratio, and the terminal scales the pixels. Other outputs (Spectre, XenoAtom, redirected text) show the image's label above blank space of the same size.
 
@@ -126,7 +126,7 @@ For direct terminal writing, use `.WriteTo([Console]::Out)` instead of `.ToAnsi(
 For lexical source output that does not need a retained document, rich Markdown or reflow, stream straight from the highlighter:
 
 ```powershell
-[PSTextMate.Core.SyntaxHighlighter]::WriteTo('Write-Output 42', [Console]::Out)
+[PSTextMate.Highlighting.SyntaxHighlighter]::WriteTo('Write-Output 42', [Console]::Out)
 ```
 
 The streaming method accepts `ReadOnlySpan<char>` in C# as well as strings, preserves source whitespace and multiline syntax state, and displays unsafe source controls literally. It avoids document/range-array allocations; the syntax engine can still allocate. `TextBufferWriter` exposes reusable owned storage as a borrowed `WrittenSpan` for custom render loops. Do not retain that span across writes, clearing or disposal. Immutable `TextContent` caches its most recent layout width, so repeated `.WriteTo(writer, width)` calls reuse it.
@@ -134,7 +134,7 @@ The streaming method accepts `ReadOnlySpan<char>` in C# as well as strings, pres
 Compose output with the same dependency-free primitives used by the pager. `TextColor` is an immutable RGB/default value; `TextStyle` supplies colors, decorations and links. `TextContent` composes text or existing documents into panels, rows, columns, padding, alignment, rules, progress bars and numbered content:
 
 ```powershell
-using namespace PSTextMate.Core
+using namespace PSTextMate.Composition
 
 $style = [TextStyle]::Plain.WithForeground([TextColor]::Parse('#66D9EF'))
 $content = [TextContent]::Rows(
@@ -177,9 +177,9 @@ Fullscreen output is a native XenoAtom Visual intended for the application's lay
 
 Source control characters such as ESC, BEL and backspace are displayed as visible glyphs rather than executed by the terminal. `Source` retains the original input. Generated styling and hyperlinks remain ANSI; Sixel and pager controls are emitted only by their explicit rendering paths.
 
-`HighlightedDocument.Source` retains the original input, including line terminators and whitespace. `.Text` contains the displayed presentation; `.Lines` and `.Ranges` use UTF-16 offsets into `.Text`. Presentation normalizes line terminators, expands tabs to four-column tab stops and applies common wrapping. With line numbers, `.GetLineNumber(line)` returns the source line shown in a row's gutter, or 0 for a wrapped continuation row. `.WriteTo(writer, ansi)` streams output, `.ToAnsi()` creates a terminal string, and `.ToString()` returns the original source. Theme names are strings with completion for built-in and runtime-registered themes; grammar discovery returns `PSTextMate.Core.Language` with a canonical language ID. Files ending in a newline include their final empty line.
+`HighlightedDocument.Source` retains the original input, including line terminators and whitespace. `.Text` contains the displayed presentation; `.Lines` and `.Ranges` use UTF-16 offsets into `.Text`. Presentation normalizes line terminators, expands tabs to four-column tab stops and applies common wrapping. With line numbers, `.GetLineNumber(line)` returns the source line shown in a row's gutter, or 0 for a wrapped continuation row. `.WriteTo(writer, ansi)` streams output, `.ToAnsi()` creates a terminal string, and `.ToString()` returns the original source. Theme names are strings with completion for built-in and runtime-registered themes; grammar discovery returns `PSTextMate.Highlighting.Language` with a canonical language ID. Files ending in a newline include their final empty line.
 
-Colors are RGB or terminal palette entries (`TextColor.FromPalette`). Palette colors from captured ANSI output stay palette references, so `Out-Page` keeps your terminal theme. RGB colors are reduced to 256 or 16 colors on terminals without truecolor; detection follows Spectre.Console (`COLORTERM`, `TERM`, the Windows version), and `[PSTextMate.Core.VT]::ColorDepth` overrides it.
+Colors are RGB or terminal palette entries (`TextColor.FromPalette`). Palette colors from captured ANSI output stay palette references, so `Out-Page` keeps your terminal theme. RGB colors are reduced to 256 or 16 colors on terminals without truecolor; detection follows Spectre.Console (`COLORTERM`, `TERM`, the Windows version), and `[PSTextMate.Terminal.VT]::ColorDepth` overrides it.
 
 ## Upgrading from 0.3
 

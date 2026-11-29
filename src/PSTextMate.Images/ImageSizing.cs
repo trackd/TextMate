@@ -1,4 +1,3 @@
-using PSTextMate.Core;
 
 namespace PSTextMate.Images;
 

@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Rendering;
 
 /// <summary>Writes shared styles and links without constructing markup or a rendering framework object.</summary>
 public static class TextOutput {

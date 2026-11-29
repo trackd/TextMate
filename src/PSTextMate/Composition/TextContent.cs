@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Composition;
 
 /// <summary>A column with a fixed cell width, or zero to share the remaining width.</summary>
 public readonly record struct TextColumn(TextContent Content, int Width = 0);

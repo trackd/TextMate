@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Rendering;
 
 /// <summary>Direct terminal output from styled ranges, with no layout-framework dependency.</summary>
 public static partial class TextRenderer {

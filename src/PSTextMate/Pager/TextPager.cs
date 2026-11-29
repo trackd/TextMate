@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Pager;
 
 /// <summary>Built-in document pager. Native output adapters do not own terminal sessions.</summary>
 public static class TextPager {

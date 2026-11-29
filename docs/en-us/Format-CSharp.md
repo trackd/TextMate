@@ -9,7 +9,7 @@ schema: 2.0.0
 
 ## SYNOPSIS
 
-Renders C# source code using TextMate grammars and returns a PSTextMate.Core.HighlightedDocument object.
+Renders C# source code using TextMate grammars and returns a PSTextMate.Documents.HighlightedDocument object.
 Use for previewing or formatting C# snippets and files.
 
 ## SYNTAX
@@ -106,7 +106,7 @@ HelpMessage: ''
 Selects Text (default), Spectre, Fullscreen, or Html. Html returns an escaped HTML fragment as a string. Text returns a source-preserving HighlightedDocument displayed directly as ANSI or plain text. Spectre and Fullscreen return native framework objects. TextMate ships their lightweight adapters and automatically imports an installed PwshSpectreConsole or fullscreen module when explicitly requested. A build with -Renderer can bundle the optional UI runtime instead. Every format uses the same rich Markdown, styles, links, wrapping and line numbers at the same Width and theme. Alternate selects Markdown source highlighting for every format. The shared image decoder is optional and independent of OutputFormat.
 
 ```yaml
-Type: PSTextMate.Core.OutputFormat
+Type: PSTextMate.Rendering.OutputFormat
 DefaultValue: ''
 SupportsWildcards: false
 Aliases: []
@@ -205,7 +205,7 @@ Accepts any object that can be converted to or contains a code string; commonly 
 
 ## OUTPUTS
 
-### PSTextMate.Core.HighlightedDocument
+### PSTextMate.Documents.HighlightedDocument
 
 Returns a `HighlightedDocument` object which contains the tokenized and styled representation of the input. This object is intended for rendering to consoles or for downstream processing.
 

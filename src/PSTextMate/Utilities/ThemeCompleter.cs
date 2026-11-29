@@ -1,4 +1,4 @@
-namespace PSTextMate;
+namespace PSTextMate.Utilities;
 
 /// <summary>Completes built-in and runtime-registered theme names.</summary>
 public sealed class ThemeCompleter : IArgumentCompleter {

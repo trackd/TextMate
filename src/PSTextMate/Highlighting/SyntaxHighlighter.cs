@@ -1,7 +1,7 @@
 using Tint;
 using Tint.Themes;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Highlighting;
 
 /// <summary>Managed, renderer-independent syntax highlighting.</summary>
 public static partial class SyntaxHighlighter {

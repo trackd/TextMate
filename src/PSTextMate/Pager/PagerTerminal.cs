@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Pager;
 
 /// <summary>Instance boundary for terminal lifecycle, input, resizing and batched writes.</summary>
 internal interface IPagerTerminal {

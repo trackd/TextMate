@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 using Tint.Grammars;
 using Tint.Themes;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Highlighting;
 
 /// <summary>Registers additional engine sources in memory. Existing documents retain their catalog.</summary>
 public static class HighlightingExtensions {

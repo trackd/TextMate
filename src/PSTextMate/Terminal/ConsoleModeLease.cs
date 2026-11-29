@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal;
 
 internal interface IConsoleModeApi {
     nint Handle(int kind);

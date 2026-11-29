@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal.Images;
 
 internal readonly record struct ImageDimensions(int Width, int Height);
 

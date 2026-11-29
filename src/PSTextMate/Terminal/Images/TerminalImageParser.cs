@@ -1,6 +1,6 @@
 using System.IO.Compression;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal.Images;
 
 /// <summary>
 /// Recognizes complete inline image sequences in captured terminal output and measures their cell footprint,

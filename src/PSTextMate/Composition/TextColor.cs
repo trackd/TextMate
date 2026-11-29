@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Composition;
 
 /// <summary>
 /// An immutable RGB color, a terminal palette entry, or the inherited terminal color. The default value inherits.

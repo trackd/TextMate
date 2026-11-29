@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal.Images;
 
 /// <summary>
 /// Frames an encoded image file for terminals that decode it themselves. No pixels are decoded or resampled:

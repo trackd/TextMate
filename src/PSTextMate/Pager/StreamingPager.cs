@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Pager;
 
 /// <summary>Owns a streaming spool and the sole terminal reader. Producers never write to the terminal.</summary>
 internal sealed class StreamingPager : IDisposable {

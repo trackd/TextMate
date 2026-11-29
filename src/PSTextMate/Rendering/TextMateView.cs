@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Rendering;
 
 /// <summary>A width-aware view over an immutable document. Owns a single cached layout.</summary>
 public sealed class TextMateView : ITextRenderable {

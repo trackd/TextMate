@@ -7,9 +7,27 @@ function _GetSpectreRenderable {
         [switch] $EscapeAnsi,
         [Nullable[int]] $Width
     )
-    $bridgeType = $RenderableObject.GetType().Assembly.GetType('PSTextMate.Utilities.SpectreRenderBridge', $true)
-    $renderMethod = $bridgeType.GetMethod('RenderToString')
-    $renderMethod.Invoke($null, @($RenderableObject, $EscapeAnsi.IsPresent, $Width))
+    # Render with the Spectre assembly the renderable was built against: PwshSpectreConsole's or the bundled one.
+    $renderable = $RenderableObject.psobject.BaseObject
+    $contract = $renderable.GetType().GetInterfaces().Where({ $_.FullName -eq 'Spectre.Console.Rendering.IRenderable' }, 'First')[0]
+    if (-not $contract) { throw "Expected a native Spectre renderable, got $($renderable.GetType().FullName)." }
+    $spectre = $contract.Assembly
+    $writer = [IO.StringWriter]::new([cultureinfo]::InvariantCulture)
+    $settings = [Activator]::CreateInstance($spectre.GetType('Spectre.Console.AnsiConsoleSettings', $true))
+    $settings.Out = [Activator]::CreateInstance($spectre.GetType('Spectre.Console.AnsiConsoleOutput', $true), @($writer))
+    $settings.Ansi = $EscapeAnsi ? 'No' : 'Yes'
+    $settings.ColorSystem = 'TrueColor'
+    $settings.Interactive = 'No'
+    $console = $spectre.GetType('Spectre.Console.AnsiConsole', $true)::Create($settings)
+    # The console type is internal; use its public interface. CI detection can override the requested ANSI setting.
+    $consoleContract = $spectre.GetType('Spectre.Console.IAnsiConsole', $true)
+    $profile = $consoleContract.GetProperty('Profile').GetValue($console)
+    $profile.Capabilities.Ansi = -not $EscapeAnsi
+    $profile.Capabilities.Links = -not $EscapeAnsi
+    if ($Width -gt 0) { $profile.Width = $Width }
+    # Invoke returns $null for this void method; keep it out of the function's output.
+    [void]$consoleContract.GetMethod('Write', [type[]]@($contract)).Invoke($console, @($renderable))
+    $writer.ToString()
 }
 
 

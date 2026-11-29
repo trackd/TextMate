@@ -1,6 +1,6 @@
 using Tint.Themes;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Rendering;
 
 /// <summary>Semantic content roles shared by every output representation.</summary>
 public enum ContentRole {

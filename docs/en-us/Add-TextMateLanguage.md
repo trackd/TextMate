@@ -231,7 +231,7 @@ Path binds by property name, including FileInfo.FullName.
 
 ## OUTPUTS
 
-PSTextMate.Core.Language
+PSTextMate.Highlighting.Language
 
 Returned only with PassThru.
 

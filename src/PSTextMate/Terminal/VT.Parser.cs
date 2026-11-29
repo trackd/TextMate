@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal;
 
 /// <summary>Converts captured terminal output into text and styles without executing terminal commands.</summary>
 public static partial class VT {

@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal;
 
 /// <summary>VT encoding and terminal commands. Policy and terminal ownership remain with the caller.</summary>
 public static partial class VT {

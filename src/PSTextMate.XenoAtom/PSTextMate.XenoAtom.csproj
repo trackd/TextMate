@@ -4,8 +4,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <Import Project="../Extension.props" />
   <ItemGroup>
-    <ProjectReference Include="../PSTextMate/PSTextMate.csproj" />
-    <PackageReference Include="XenoAtom.Terminal.UI" Version="3.10.0" />
+    <PackageReference Include="XenoAtom.Terminal.UI" Version="3.10.0" ExcludeAssets="$(UiRuntimeAssets)" />
   </ItemGroup>
 </Project>

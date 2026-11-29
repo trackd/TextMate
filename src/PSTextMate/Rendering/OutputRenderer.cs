@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Rendering;
 
 /// <summary>Settings shared with optional renderers without referencing their framework types.</summary>
 public readonly record struct RendererOptions(bool Alternate = false, string? BaseDirectory = null, int Width = 80, bool? ConstrainWidth = null, int Height = 0);
@@ -44,7 +44,7 @@ public static class OutputRenderer {
         ArgumentNullException.ThrowIfNull(document);
         if (format == OutputFormat.Text)
             return DocumentPresentation.Prepare(document, options);
-        if (format is OutputFormat.Spectre or OutputFormat.Fullscreen) {
+        if (NativeOutput.For(format) is not null) {
             foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
                 if (assembly.FullName?.StartsWith("System.Management.Automation,", StringComparison.Ordinal) == true) {
                     EnsureConsumer(format);
@@ -126,7 +126,7 @@ public static class OutputRenderer {
     }
 
     internal static IOutputRenderer Get(OutputFormat format) {
-        if (format is not (OutputFormat.Spectre or OutputFormat.Fullscreen))
+        if (NativeOutput.For(format) is null)
             throw new ArgumentOutOfRangeException(nameof(format));
         Lazy<IOutputRenderer> renderer = Renderers.GetOrAdd(format, static key => new Lazy<IOutputRenderer>(() => Load(key)));
         try {
@@ -140,9 +140,9 @@ public static class OutputRenderer {
     }
 
     private static IOutputRenderer Load(OutputFormat format) {
-        string backend = format == OutputFormat.Fullscreen ? "XenoAtom" : format.ToString();
-        string name = "PSTextMate." + backend;
-        string directory = Path.Combine(Path.GetDirectoryName(typeof(OutputRenderer).Assembly.Location)!, "renderers", backend);
+        NativeOutput native = NativeOutput.For(format)!;
+        string name = native.Adapter;
+        string directory = Path.Combine(Path.GetDirectoryName(typeof(OutputRenderer).Assembly.Location)!, "renderers", native.Backend);
         string path = Path.Combine(directory, name + ".dll");
         if (!File.Exists(path)) {
             string adjacent = Path.Combine(Path.GetDirectoryName(typeof(OutputRenderer).Assembly.Location)!, name + ".dll");
@@ -157,8 +157,8 @@ public static class OutputRenderer {
         }
 
         Frameworks.TryGetValue(format, out Assembly? preferred);
-        var context = new RendererLoadContext(directory, preferred);
-        string framework = format == OutputFormat.Spectre ? "Spectre.Console" : "XenoAtom.Terminal.UI";
+        var context = new RendererLoadContext(directory, preferred, native.FrameworkPrefix);
+        string framework = native.Framework;
         Assembly assembly = context.LoadFromAssemblyPath(path);
         AssemblyName frameworkName = new(framework);
         foreach (AssemblyName reference in assembly.GetReferencedAssemblies()) {
@@ -171,13 +171,13 @@ public static class OutputRenderer {
             context.LoadFromAssemblyName(frameworkName);
         }
         catch (FileNotFoundException error) {
-            string module = format == OutputFormat.Spectre ? "PwshSpectreConsole" : "fullscreen";
-            throw new InvalidOperationException($"{format} output requires {framework}. Install/import the {module} module, or build TextMate with -Renderer {format} to bundle the runtime.", error);
+            throw new InvalidOperationException($"{format} output requires {framework}. Install/import the {native.Module} module, or build TextMate with -Renderer {format} to bundle the runtime.", error);
         }
-        return (IOutputRenderer)Activator.CreateInstance(assembly.GetType(name + ".Renderer", throwOnError: true)!)!;
+        return (IOutputRenderer)Activator.CreateInstance(assembly.GetType(native.RendererType, throwOnError: true)!)!;
     }
 
-    internal static T LoadPresentation<T>(string name) {
+    /// <summary>Loads an optional presentation assembly and creates its entry type, for example Markdown and MarkdownPresentation.</summary>
+    internal static T LoadPresentation<T>(string name, string typeName) {
         string directory = Path.GetDirectoryName(typeof(OutputRenderer).Assembly.Location)!;
         string pluginDirectory = Path.Combine(directory, "presentation", name);
         string assemblyName = "PSTextMate." + name;
@@ -190,7 +190,7 @@ public static class OutputRenderer {
             throw new InvalidOperationException($"The shared {name} presentation assembly is missing: '{path}'.");
         var context = new RendererLoadContext(pluginDirectory);
         Assembly assembly = context.LoadFromAssemblyPath(path);
-        return (T)Activator.CreateInstance(assembly.GetType(assemblyName + ".Compiler", throwOnError: true)!)!;
+        return (T)Activator.CreateInstance(assembly.GetType(assemblyName + "." + typeName, throwOnError: true)!)!;
     }
 
     internal static bool HasPresentation(string name) {
@@ -199,13 +199,14 @@ public static class OutputRenderer {
             || File.Exists(Path.Combine(directory, "PSTextMate." + name + ".dll"));
     }
 
-    private sealed class RendererLoadContext(string directory, Assembly? framework = null) : AssemblyLoadContext {
+    private sealed class RendererLoadContext(string directory, Assembly? framework = null, string? frameworkPrefix = null) : AssemblyLoadContext {
         protected override Assembly? Load(AssemblyName name) {
             Assembly core = typeof(OutputRenderer).Assembly;
             if (name.Name == core.GetName().Name)
                 return core;
-            if (framework is not null && name.Name is { } requested
-                && (requested.StartsWith("Spectre.", StringComparison.Ordinal) || requested.StartsWith("XenoAtom.", StringComparison.Ordinal))) {
+            // The consumer's framework assemblies come from its own context, so both share one set of types.
+            if (framework is not null && frameworkPrefix is not null && name.Name is { } requested
+                && requested.StartsWith(frameworkPrefix, StringComparison.Ordinal)) {
                 return GetLoadContext(framework)!.LoadFromAssemblyName(name);
             }
             // Share the core and engine, and the consumer's rendering framework, across ALCs.

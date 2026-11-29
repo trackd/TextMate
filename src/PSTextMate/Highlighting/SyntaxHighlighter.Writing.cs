@@ -1,6 +1,6 @@
 using Tint;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Highlighting;
 
 public static partial class SyntaxHighlighter {
     /// <summary>Streams lexical highlighting without creating a document or ANSI string. Preserves whitespace; does not reflow or compile Markdown.</summary>

@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal;
 
 /// <summary>Cell measurement shared by presentation backends; clusters are never split.</summary>
 internal static class TerminalCells {

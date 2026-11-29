@@ -1,4 +1,4 @@
-namespace PSTextMate;
+namespace PSTextMate.Utilities;
 
 /// <summary>
 /// Argument completer for TextMate language IDs and file extensions in PowerShell commands.

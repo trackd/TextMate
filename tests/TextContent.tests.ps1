@@ -8,10 +8,10 @@ Describe 'Shared output composition' {
             param($moduleFile, $resultFile)
             $ErrorActionPreference = 'Stop'
             Import-Module $moduleFile
-            $style = [PSTextMate.Core.TextStyle]::Plain.WithForeground([PSTextMate.Core.TextColor]::Parse('#66D9EF'))
-            $content = [PSTextMate.Core.TextContent]::Rows(
-                [PSTextMate.Core.TextContent]::Text('Build complete', $style),
-                [PSTextMate.Core.TextContent]::Progress(3, 4)
+            $style = [PSTextMate.Composition.TextStyle]::Plain.WithForeground([PSTextMate.Composition.TextColor]::Parse('#66D9EF'))
+            $content = [PSTextMate.Composition.TextContent]::Rows(
+                [PSTextMate.Composition.TextContent]::Text('Build complete', $style),
+                [PSTextMate.Composition.TextContent]::Progress(3, 4)
             ).Panel('Build', '3/4')
             $formatted = $content | Out-String
             $content | Out-Page
@@ -52,7 +52,7 @@ Describe 'Shared output composition' {
                 $widthHost.SetWidth($width)
                 $null = $pipeline.AddScript(@'
 $PSStyle.OutputRendering = 'PlainText'
-[PSTextMate.Core.TextContent]::Text('words inside a panel').Panel('Shared') | Out-String -Width 200
+[PSTextMate.Composition.TextContent]::Text('words inside a panel').Panel('Shared') | Out-String -Width 200
 '@)
                 $rendered = $pipeline.Invoke()[0].ToString()
                 $pipeline.Commands.Clear()

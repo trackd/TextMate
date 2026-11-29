@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Pager;
 
 /// <summary>Bounded reusable row buffers and one batched span write for changed terminal rows.</summary>
 internal sealed partial class PagerFrame : IDisposable {

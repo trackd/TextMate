@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Pager;
 
 internal sealed partial class PagerFrame {
     private bool _graphicsPainted;

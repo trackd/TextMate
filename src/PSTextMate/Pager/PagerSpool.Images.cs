@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Pager;
 
 internal sealed partial class PagerSpool {
     private const int ImageEntrySize = 32;

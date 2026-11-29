@@ -1,7 +1,7 @@
 // Adapted from Statusline (MIT), Copyright (c) 2025 Andree Renneus.
 // Grapheme tables and rules derived from Microsoft Windows Terminal (MIT).
 // See LICENSE.Unicode.txt for attribution and table provenance.
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal.Unicode;
 
 internal static partial class UnicodeGraphemes {
     // Retained from Windows Terminal / ref/Codepoint Grapheme mode:

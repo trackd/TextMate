@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Rendering;
 
 public static partial class TextRenderer {
     private static void WriteImageCells(HighlightedDocument document, TextWriter writer, int row, int start, int length,

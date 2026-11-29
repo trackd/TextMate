@@ -9,7 +9,7 @@ schema: 2.0.0
 
 ## SYNOPSIS
 
-Renders Markdown input using TextMate grammars or the module's alternate renderer and returns a PSTextMate.Core.HighlightedDocument object.
+Renders Markdown input using TextMate grammars or the module's alternate renderer and returns a PSTextMate.Documents.HighlightedDocument object.
 
 ## SYNTAX
 
@@ -107,7 +107,7 @@ HelpMessage: ''
 Selects Text (default), Spectre, Fullscreen, or Html. Html returns an escaped HTML fragment as a string. Text returns a source-preserving HighlightedDocument displayed directly as ANSI or plain text. Spectre and Fullscreen return native framework objects. TextMate ships their lightweight adapters and automatically imports an installed PwshSpectreConsole or fullscreen module when explicitly requested. A build with -Renderer can bundle the optional UI runtime instead. Every format uses the same rich Markdown, styles, links, wrapping and line numbers at the same Width and theme. Alternate selects Markdown source highlighting for every format. The shared image decoder is optional and independent of OutputFormat.
 
 ```yaml
-Type: PSTextMate.Core.OutputFormat
+Type: PSTextMate.Rendering.OutputFormat
 DefaultValue: ''
 SupportsWildcards: false
 Aliases: []
@@ -227,7 +227,7 @@ Accepts Markdown text as a `string` or an object that can provide textual conten
 
 ## OUTPUTS
 
-### PSTextMate.Core.HighlightedDocument
+### PSTextMate.Documents.HighlightedDocument
 
 Returns a `HighlightedDocument` object representing the highlighted Markdown content.
 

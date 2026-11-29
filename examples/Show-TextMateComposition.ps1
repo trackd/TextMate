@@ -13,11 +13,11 @@ The output representation. Text requires no UI framework.
 .EXAMPLE
 ./examples/Show-TextMateComposition.ps1 -OutputFormat Html | Set-Content ./composition.html
 .OUTPUTS
-PSTextMate.Core.HighlightedDocument, a native renderable, or an HTML string.
+PSTextMate.Documents.HighlightedDocument, a native renderable, or an HTML string.
 .NOTES
 Build the module with ./build.ps1 before running this repository example.
 #>
-using namespace PSTextMate.Core
+using namespace PSTextMate.Composition
 
 param(
     [ValidateRange(8, 1000)]

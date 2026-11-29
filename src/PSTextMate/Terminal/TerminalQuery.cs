@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal;
 
 /// <summary>The console as seen by a terminal query. Tests substitute a scripted terminal.</summary>
 internal interface ITerminalQueryTransport {

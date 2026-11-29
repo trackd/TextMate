@@ -1,6 +1,6 @@
 using System.Management.Automation.Runspaces;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal;
 
 /// <summary>
 /// The terminal's image protocols and cell size, detected like the Sixel module does: from the environment,

@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Rendering;
 
 /// <summary>Compiles Markdown into backend-independent displayed text and styles.</summary>
 public interface IMarkdownPresentation {
@@ -16,9 +16,9 @@ public static class DocumentPresentation {
     // Cached by TerminalCapabilities; reading it never performs terminal I/O.
     internal static TerminalGraphics GetTerminalGraphics() => TerminalCapabilities.Current.Graphics;
     private static readonly Lazy<IMarkdownPresentation> Markdown = new(static () =>
-        OutputRenderer.LoadPresentation<IMarkdownPresentation>("Markdown"));
+        OutputRenderer.LoadPresentation<IMarkdownPresentation>("Markdown", "MarkdownPresentation"));
     private static readonly Lazy<IImagePresentation?> Images = new(static () =>
-        OutputRenderer.HasPresentation("Images") ? OutputRenderer.LoadPresentation<IImagePresentation>("Images") : null);
+        OutputRenderer.HasPresentation("Images") ? OutputRenderer.LoadPresentation<IImagePresentation>("Images", "ImagePresentation") : null);
 
     public static HighlightedDocument? Image(HighlightedDocument document, string source, RendererOptions options) =>
         Images.Value?.Render(document, source, options.BaseDirectory, options.Width > 0 ? options.Width : 80, options.Height);

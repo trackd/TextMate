@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Pager;
 
 internal readonly record struct PagerLine(HighlightedDocument Document, HighlightedLine Line, int Offset);
 

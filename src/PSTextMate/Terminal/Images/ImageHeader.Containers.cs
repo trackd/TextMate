@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal.Images;
 
 internal static partial class ImageHeader {
     private static bool ReadRiff(Stream stream, long start, ReadOnlySpan<byte> header,

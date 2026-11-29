@@ -53,7 +53,7 @@ Describe 'Runtime highlighting registration' {
         $old.ToHtml() | Should -BeExactly $before
         $old.ToHtml() | Should -Match 'background-color:#101112'
         $new.ToHtml() | Should -Match 'background-color:#202122'
-        [PSTextMate.Core.HighlightingExtensions]::ThemeNames | Should -Contain $themeName
+        [PSTextMate.Highlighting.HighlightingExtensions]::ThemeNames | Should -Contain $themeName
     }
 
     It 'Rejects duplicate registrations unless Force is explicit' {
@@ -70,7 +70,7 @@ Describe 'Runtime highlighting registration' {
         $preview = "Preview$suffix"
         Add-TextMateTheme -Path $themeFile -Name $preview -WhatIf
         Add-TextMateLanguage -Path $grammarFile -Name $preview -WhatIf
-        [PSTextMate.Core.HighlightingExtensions]::ThemeNames | Should -Not -Contain $preview
+        [PSTextMate.Highlighting.HighlightingExtensions]::ThemeNames | Should -Not -Contain $preview
         Test-TextMate -Language $preview | Should -BeFalse
     }
 
@@ -80,7 +80,7 @@ Describe 'Runtime highlighting registration' {
         { Add-TextMateTheme -Path $bad -Name "Bad$suffix" -ErrorAction Stop } | Should -Throw
         { Add-TextMateLanguage -Path $bad -Name "Bad$suffix" -ErrorAction Stop } | Should -Throw
         { Add-TextMateTheme -Path (Join-Path $TestDrive 'missing.json') -Name "Missing$suffix" -ErrorAction Stop } | Should -Throw
-        [PSTextMate.Core.HighlightingExtensions]::ThemeNames | Should -Not -Contain "Bad$suffix"
+        [PSTextMate.Highlighting.HighlightingExtensions]::ThemeNames | Should -Not -Contain "Bad$suffix"
         { 'text' | Format-TextMate -Language plaintext -Theme "Missing$suffix" -ErrorAction Stop } | Should -Throw '*No TextMate theme*'
     }
 

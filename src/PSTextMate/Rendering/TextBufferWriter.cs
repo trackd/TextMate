@@ -1,6 +1,6 @@
 using System.Buffers;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Rendering;
 
 /// <summary>A reusable, single-owner text writer. Borrowed spans are invalidated by writing, clearing or disposal.</summary>
 public sealed class TextBufferWriter : TextWriter, IBufferWriter<char> {

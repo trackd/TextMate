@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal;
 
 /// <summary>The colors a terminal can display. RGB colors are reduced to the nearest supported color.</summary>
 public enum TerminalColorDepth {

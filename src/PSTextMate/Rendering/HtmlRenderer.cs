@@ -1,6 +1,6 @@
 using System.Buffers;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Rendering;
 
 /// <summary>Exports the shared presentation as escaped, styled HTML without UI dependencies.</summary>
 public static class HtmlRenderer {

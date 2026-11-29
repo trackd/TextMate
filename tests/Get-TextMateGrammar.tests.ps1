@@ -15,7 +15,7 @@ Describe 'Get-TextMateGrammar' {
         $source = 'node enabled=true title="sample"'
         Set-Content -LiteralPath $file -Value $source -NoNewline
         $rendered = Format-TextMate $file -OutputFormat Text -ErrorAction Stop
-        $document = [PSTextMate.Core.OutputRenderer]::GetDocument($rendered)
+        $document = [PSTextMate.Rendering.OutputRenderer]::GetDocument($rendered)
         $document.Language | Should -Be 'kdl'
         $document.Source | Should -BeExactly $source
         Join-Path $PSScriptRoot '..' 'output' 'lib' 'LICENSE.KDL.txt' | Should -Exist

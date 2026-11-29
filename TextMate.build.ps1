@@ -63,34 +63,24 @@ task Build {
     foreach ($rendererName in @('Spectre', 'XenoAtom')) {
         $rendererProject = Join-Path $PSScriptRoot 'src' "PSTextMate.$rendererName" "PSTextMate.$rendererName.csproj"
         $rendererOutput = Join-Path $folders.DestinationPath 'renderers' $rendererName
+        # Adapters compile against their UI framework without shipping it (src/Extension.props); -Renderer bundles it.
+        $bundle = $Renderer -contains $rendererName -or ($rendererName -eq 'XenoAtom' -and $Renderer -contains 'Fullscreen')
         exec {
-            dotnet publish $rendererProject --configuration $Configuration --nologo --verbosity minimal --output $rendererOutput
-        }
-        if ($Renderer -notcontains $rendererName -and -not ($rendererName -eq 'XenoAtom' -and $Renderer -contains 'Fullscreen')) {
-            # Always ship TextMate's small adapters; consumer modules provide optional UI runtimes.
-            Get-ChildItem -LiteralPath $rendererOutput -Filter '*.dll' -File |
-                Where-Object Name -ne "PSTextMate.$rendererName.dll" |
-                Remove-Item -Force -ErrorAction Stop
+            dotnet publish $rendererProject --configuration $Configuration --nologo --verbosity minimal --output $rendererOutput "-p:BundleUiRuntime=$($bundle.ToString().ToLowerInvariant())"
         }
         $extensionOutputs += $rendererOutput
     }
+    # The project files decide what each extension ships. Fail if a core, engine or unbundled UI assembly appears anyway.
+    $sharedNames = @('PSTextMate.dll', 'PSTextMate.ALC.dll', 'Tint.dll', 'Tint.Grammars.dll', 'Tint.Themes.dll', 'GregsEx.dll')
     foreach ($extensionOutput in $extensionOutputs) {
-        $sharedNames = @('PSTextMate.dll', 'PSTextMate.ALC.dll', 'Tint.dll', 'Tint.Grammars.dll', 'Tint.Themes.dll', 'GregsEx.dll')
-        foreach ($sharedName in $sharedNames) {
-            $sharedPath = Join-Path $extensionOutput $sharedName
-            if (Test-Path -LiteralPath $sharedPath) {
-                Remove-Item -LiteralPath $sharedPath -Force -ErrorAction Stop
-            }
+        $renderer = Split-Path $extensionOutput -Leaf
+        $bundled = $extensionOutput -like '*renderers*' -and ($Renderer -contains $renderer -or ($renderer -eq 'XenoAtom' -and $Renderer -contains 'Fullscreen'))
+        $unexpected = Get-ChildItem -LiteralPath $extensionOutput -File -Recurse | Where-Object {
+            $_.Name -in $sharedNames -or $_.Name -like 'LICENSE.*' -or $_.Directory.Name -in 'themes', 'grammars' -or
+            (-not $bundled -and $_.Name -like '*.dll' -and $_.Name -match '^(Spectre|XenoAtom|Wcwidth)\.')
         }
-        foreach ($sharedDirectory in @('themes', 'grammars')) {
-            $sharedPath = [System.IO.Path]::GetFullPath((Join-Path $extensionOutput $sharedDirectory))
-            $rendererRoot = [System.IO.Path]::GetFullPath($extensionOutput) + [System.IO.Path]::DirectorySeparatorChar
-            if (-not $sharedPath.StartsWith($rendererRoot, [StringComparison]::OrdinalIgnoreCase)) {
-                throw "Refusing to remove unexpected shared-assets path '$sharedPath'."
-            }
-            if (Test-Path -LiteralPath $sharedPath -PathType Container) {
-                Remove-Item -LiteralPath $sharedPath -Recurse -Force -ErrorAction Stop
-            }
+        if ($unexpected) {
+            throw "Extension output '$extensionOutput' would ship files that belong to the core or a UI module: $($unexpected.Name -join ', ')"
         }
     }
 }
@@ -199,11 +189,11 @@ task Test -if (-not $SkipTests) {
 
 task DotNetTest -if (-not $SkipTests) {
     exec {
-        dotnet test (Join-Path $PSScriptRoot 'tests' 'PSTextMate.CoreTests' 'PSTextMate.CoreTests.csproj') --configuration $Configuration --nologo --logger trx --results-directory (Join-Path $PSScriptRoot 'TestResults')
+        dotnet test (Join-Path $PSScriptRoot 'tests' 'PSTextMate.Tests' 'PSTextMate.Tests.csproj') --configuration $Configuration --nologo --logger trx --results-directory (Join-Path $PSScriptRoot 'TestResults')
     }
     if ($Renderer -contains 'Spectre') {
         exec {
-            dotnet test (Join-Path $PSScriptRoot 'tests' 'PSTextMate.InteractiveTests' 'PSTextMate.InteractiveTests.csproj') --configuration $Configuration --nologo --logger trx --results-directory (Join-Path $PSScriptRoot 'TestResults')
+            dotnet test (Join-Path $PSScriptRoot 'tests' 'PSTextMate.AdapterTests' 'PSTextMate.AdapterTests.csproj') --configuration $Configuration --nologo --logger trx --results-directory (Join-Path $PSScriptRoot 'TestResults')
         }
     }
 }

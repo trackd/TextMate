@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Highlighting;
 
 /// <summary>Theme names owned by TextMate, independent of its highlighting engine.</summary>
 public enum ThemeName {

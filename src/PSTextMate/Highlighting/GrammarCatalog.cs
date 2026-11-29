@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 using Tint;
 using Tint.Grammars;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Highlighting;
 
 /// <summary>Language metadata without engine or rendering framework types.</summary>
 public sealed record Language(string Id, string Name, string ScopeName,

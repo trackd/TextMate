@@ -66,7 +66,7 @@ Describe 'Output format presentation parity' -Tag 'Adapter' {
         $results[1].Display | Should -BeExactly $results[0].Display
         $results[2].Display | Should -BeExactly $results[0].Display
         $results.Type | Should -Be @(
-            'PSTextMate.Core.HighlightedDocument'
+            'PSTextMate.Documents.HighlightedDocument'
             'PSTextMate.Spectre.TextMateRenderable'
             'PSTextMate.XenoAtom.TextMateVisual'
         )

@@ -9,7 +9,11 @@ BeforeAll {
         $target = $assets.targets['net10.0']
         foreach ($library in $target.Keys) {
             if ($library -notmatch '^(Spectre\.Console|XenoAtom\.[^/]+)/') { continue }
-            foreach ($asset in $target[$library].runtime.Keys) {
+            # The adapters compile against their framework without its runtime assets (src/Extension.props), which
+            # NuGet records as a _._ placeholder. For these packages the compile assets are the same lib/ assemblies.
+            $runtime = @($target[$library].runtime.Keys).Where({ $_ -like '*.dll' })
+            $files = if ($runtime) { $runtime } else { @($target[$library].compile.Keys) }
+            foreach ($asset in $files) {
                 if ($asset -notlike '*.dll') { continue }
                 foreach ($root in $assets.packageFolders.Keys) {
                     $path = Join-Path $root $assets.libraries[$library].path $asset
@@ -159,11 +163,11 @@ foreach ($file in [IO.Directory]::GetFiles((Join-Path $PSScriptRoot 'lib'), '*.d
             [pscustomobject]@{
                 FirstFailed = $failed
                 Type = $value.GetType().FullName
-                ConvertedType = [PSTextMate.Core.OutputRenderer]::GetDocument($value).ConvertTo($format).GetType().FullName
+                ConvertedType = [PSTextMate.Rendering.OutputRenderer]::GetDocument($value).ConvertTo($format).GetType().FullName
                 Imported = [bool](Get-Module $module)
                 Context = [System.Runtime.Loader.AssemblyLoadContext]::GetLoadContext($frameworkAssembly).Name
                 Runtime = $frameworkAssembly.GetName().Name
-                Text = [PSTextMate.Core.OutputRenderer]::GetDocument($value).Text
+                Text = [PSTextMate.Rendering.OutputRenderer]::GetDocument($value).Text
             } | ConvertTo-Json -Compress
         }
         $result = (& (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args (Join-Path $copy 'TextMate.psd1'), $moduleRoot, $Format, $Module, $Runtime, $unrelated) | ConvertFrom-Json

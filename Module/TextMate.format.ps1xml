@@ -3,7 +3,7 @@
     <View>
       <Name>TextMateContent</Name>
       <ViewSelectedBy>
-        <TypeName>PSTextMate.Core.TextContent</TypeName>
+        <TypeName>PSTextMate.Composition.TextContent</TypeName>
       </ViewSelectedBy>
       <CustomControl>
         <CustomEntries>
@@ -13,7 +13,7 @@
                 <ScriptBlock>
                   $availableWidth = 80
                   try { $availableWidth = [Math]::Max(1, $Host.UI.RawUI.WindowSize.Width) } catch { }
-                  [PSTextMate.Core.OutputRenderer]::Format($_, $availableWidth)
+                  [PSTextMate.Rendering.OutputRenderer]::Format($_, $availableWidth)
                 </ScriptBlock>
               </ExpressionBinding>
             </CustomItem>
@@ -36,7 +36,7 @@
                 <ScriptBlock>
                   $availableWidth = 80
                   try { $availableWidth = [Math]::Max(1, $Host.UI.RawUI.WindowSize.Width) } catch { }
-                  [PSTextMate.Core.OutputRenderer]::Format($_, $availableWidth)
+                  [PSTextMate.Rendering.OutputRenderer]::Format($_, $availableWidth)
                 </ScriptBlock>
               </ExpressionBinding>
             </CustomItem>
@@ -47,7 +47,7 @@
     <View>
       <Name>TextMateGrammar</Name>
       <ViewSelectedBy>
-        <TypeName>PSTextMate.Core.Language</TypeName>
+        <TypeName>PSTextMate.Highlighting.Language</TypeName>
         </ViewSelectedBy>
         <TableControl>
           <TableHeaders>
@@ -88,7 +88,7 @@
     <View>
       <Name>HighlightedDocument</Name>
       <ViewSelectedBy>
-        <TypeName>PSTextMate.Core.HighlightedDocument</TypeName>
+        <TypeName>PSTextMate.Documents.HighlightedDocument</TypeName>
       </ViewSelectedBy>
       <CustomControl>
         <CustomEntries>
@@ -98,7 +98,7 @@
                 <ScriptBlock>
                   $availableWidth = 80
                   try { $availableWidth = [Math]::Max(1, $Host.UI.RawUI.WindowSize.Width) } catch { }
-                  [PSTextMate.Core.OutputRenderer]::Format($_, $availableWidth)
+                  [PSTextMate.Rendering.OutputRenderer]::Format($_, $availableWidth)
                 </ScriptBlock>
               </ExpressionBinding>
             </CustomItem>

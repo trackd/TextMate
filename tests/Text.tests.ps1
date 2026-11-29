@@ -80,12 +80,12 @@ Describe 'TextMate output' {
                 Export-ModuleMember -Function ConvertTo-Sixel
             } | Import-Module -Global
             Import-Module $moduleFile
-            [PSTextMate.Core.TerminalCapabilities]::Set([PSTextMate.Core.TerminalCapabilities]::new('test', $true, $false, $false, $false, 11, 23, $true))
+            [PSTextMate.Terminal.TerminalCapabilities]::Set([PSTextMate.Terminal.TerminalCapabilities]::new('test', $true, $false, $false, $false, 11, 23, $true))
             $source = "# Heading`n`nA paragraph.`n`n![image]($imageFile)"
-            $lexical = [PSTextMate.Core.SyntaxHighlighter]::Highlight($source, 'markdown')
+            $lexical = [PSTextMate.Highlighting.SyntaxHighlighter]::Highlight($source, 'markdown')
             foreach ($rows in @(12, 20)) {
-                $options = [PSTextMate.Core.RendererOptions]::new($false, $null, 100, $false, $rows)
-                $document = [PSTextMate.Core.DocumentPresentation]::Prepare($lexical, $options)
+                $options = [PSTextMate.Rendering.RendererOptions]::new($false, $null, 100, $false, $rows)
+                $document = [PSTextMate.Rendering.DocumentPresentation]::Prepare($lexical, $options)
                 $bounds = $document.GetImageBounds(0)
                 if ($bounds.Row + $bounds.Height -gt $rows -or $bounds.Column + $bounds.Width -gt 100) {
                     throw "Image exceeds viewport $rows."
@@ -127,7 +127,7 @@ Describe 'TextMate output' {
                 Export-ModuleMember -Function ConvertTo-Sixel
             } | Import-Module -Global
             Import-Module $moduleFile
-            [PSTextMate.Core.TerminalCapabilities]::Set([PSTextMate.Core.TerminalCapabilities]::new('test', $true, $false, $false, $false, 2, 4, $true))
+            [PSTextMate.Terminal.TerminalCapabilities]::Set([PSTextMate.Terminal.TerminalCapabilities]::new('test', $true, $false, $false, $false, 2, 4, $true))
             $document = "![image]($imageFile)" | Format-Markdown -Width 40
             [pscustomobject]@{
                 Count = $document.Images.Length
@@ -164,7 +164,7 @@ Describe 'TextMate output' {
                 Export-ModuleMember -Function ConvertTo-Sixel
             } | Import-Module -Global
             Import-Module $moduleFile
-            [PSTextMate.Core.TerminalCapabilities]::Set([PSTextMate.Core.TerminalCapabilities]::new('test', $false, $kitty, $inline, $false, 10, 20, $true))
+            [PSTextMate.Terminal.TerminalCapabilities]::Set([PSTextMate.Terminal.TerminalCapabilities]::new('test', $false, $kitty, $inline, $false, 10, 20, $true))
             $document = "![picture]($imageFile)" | Format-Markdown -Width 20
             $image = $document.Images.ToArray()[0].Image
             [pscustomobject]@{
@@ -190,7 +190,7 @@ Describe 'TextMate output' {
         $check = {
             param($moduleFile)
             Import-Module $moduleFile -ErrorAction Stop
-            [PSTextMate.Core.SyntaxHighlighter]::WriteTo("Write-Output 42`n# literal `e[2J", [Console]::Out, 'powershell', 'DarkPlus', $true, $false)
+            [PSTextMate.Highlighting.SyntaxHighlighter]::WriteTo("Write-Output 42`n# literal `e[2J", [Console]::Out, 'powershell', 'DarkPlus', $true, $false)
         }
         $result = & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile
         $LASTEXITCODE | Should -Be 0
@@ -339,7 +339,7 @@ Export-ModuleMember -Function ConvertTo-Sixel
     It 'Returns source-preserving documents by default for pipeline input' {
         $source = "Write-Output '[red]🦊[/]'  `r`n`r`n"
         $result = $source | Format-PowerShell -ErrorAction Stop
-        $result.GetType().FullName | Should -Be 'PSTextMate.Core.HighlightedDocument'
+        $result.GetType().FullName | Should -Be 'PSTextMate.Documents.HighlightedDocument'
         $result.Source | Should -BeExactly $source
         $result.LineCount | Should -Be 3
         $result.Ranges.Length | Should -BeGreaterThan 0
@@ -440,12 +440,12 @@ Export-ModuleMember -Function ConvertTo-Sixel
     }
 
     It 'Excludes parked diagram types and APIs from the built module' {
-        $assembly = [PSTextMate.Core.HighlightedDocument].Assembly
+        $assembly = [PSTextMate.Documents.HighlightedDocument].Assembly
         foreach ($name in @('DiagramScene', 'DiagramRaster', 'MermaidParser', 'FlowchartLayout')) {
-            $assembly.GetType("PSTextMate.Core.$name", $false) | Should -BeNullOrEmpty
+            $assembly.GetTypes().Where({ $_.Name -eq $name }) | Should -BeNullOrEmpty
         }
-        [PSTextMate.Core.HighlightedDocument].GetProperty('Diagrams') | Should -BeNullOrEmpty
-        [PSTextMate.Core.DocumentPresentation].GetMethod('ParseMermaid') | Should -BeNullOrEmpty
-        [PSTextMate.Core.OutputRenderer].GetMethod('WriteSixel') | Should -BeNullOrEmpty
+        [PSTextMate.Documents.HighlightedDocument].GetProperty('Diagrams') | Should -BeNullOrEmpty
+        [PSTextMate.Rendering.DocumentPresentation].GetMethod('ParseMermaid') | Should -BeNullOrEmpty
+        [PSTextMate.Rendering.OutputRenderer].GetMethod('WriteSixel') | Should -BeNullOrEmpty
     }
 }

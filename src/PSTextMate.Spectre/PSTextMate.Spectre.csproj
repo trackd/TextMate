@@ -5,9 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>14.0</LangVersion>
   </PropertyGroup>
+  <Import Project="../Extension.props" />
   <ItemGroup>
-    <ProjectReference Include="../PSTextMate/PSTextMate.csproj" />
-    <PackageReference Include="Spectre.Console" Version="0.54.0" />
-    <InternalsVisibleTo Include="PSTextMate.InteractiveTests" />
+    <PackageReference Include="Spectre.Console" Version="0.54.0" ExcludeAssets="$(UiRuntimeAssets)" />
+    <InternalsVisibleTo Include="PSTextMate.AdapterTests" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Rendering;
 
 internal sealed class PresentedTextBuilder {
     private List<PlacedImage>? _images;

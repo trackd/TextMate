@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal;
 
 /// <summary>Displays source control characters as glyphs, never terminal instructions.</summary>
 internal static class TerminalText {

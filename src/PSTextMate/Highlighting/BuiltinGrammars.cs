@@ -1,7 +1,7 @@
 using Tint.Grammars;
 using Tint.Loading;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Highlighting;
 
 internal static class BuiltinGrammars {
     internal static IGrammarSource TomlSource { get; } = new EmbeddedGrammarSource(

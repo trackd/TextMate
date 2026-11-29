@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace PSTextMate.Core;
+namespace PSTextMate.Terminal.Images;
 
 /// <summary>
 /// Reads the pixel size of a terminal cell from the operating system without writing a query to the terminal,

@@ -1,4 +1,4 @@
-namespace PSTextMate.Core;
+namespace PSTextMate.Composition;
 
 [Flags]
 public enum TextDecoration : ushort {
