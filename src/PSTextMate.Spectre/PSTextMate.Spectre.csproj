@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>14.0</LangVersion>
+  </PropertyGroup>
+  <Import Project="../Extension.props" />
+  <ItemGroup>
+    <PackageReference Include="Spectre.Console" Version="0.54.0" ExcludeAssets="$(UiRuntimeAssets)" />
+    <InternalsVisibleTo Include="PSTextMate.AdapterTests" />
+  </ItemGroup>
+</Project>

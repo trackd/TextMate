@@ -1,4 +1,4 @@
-namespace PSTextMate;
+namespace PSTextMate.Utilities;
 
 /// <summary>
 /// Resolves a user-provided token into either a TextMate language id or a file extension.

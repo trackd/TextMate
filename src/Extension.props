@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    Shared by the optional extension assemblies (renderers and presentations). They load beside the core module
+    and never ship their own copy of it, its engine, its licences or its assets.
+  -->
+  <PropertyGroup>
+    <!-- Compile against a UI framework without shipping it; consumer modules supply it. -p:BundleUiRuntime=true bundles it. -->
+    <UiRuntimeAssets Condition="'$(BundleUiRuntime)' != 'true'">runtime</UiRuntimeAssets>
+    <!-- The core's own references, such as its load context, belong to the core. -->
+    <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)PSTextMate/PSTextMate.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>
