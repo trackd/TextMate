@@ -5,12 +5,32 @@ namespace PSTextMate.Utilities;
 
 /// <summary>Loads an installed consumer only when its native output is explicitly requested.</summary>
 internal static class OptionalOutputModule {
-    internal static void Ensure(OutputFormat format) {
+    private sealed class Probes {
+        internal readonly Dictionary<OutputFormat, Probe> Formats = [];
+    }
+    private readonly record struct Probe(int AssemblyCount, Assembly? Framework);
+    private static readonly ConditionalWeakTable<Runspace, Probes> Runspaces = new();
+
+    internal static void Ensure(OutputFormat format, int assemblyCount) {
         if (NativeOutput.For(format) is not { } native)
             return;
-        (string framework, string module) = (native.Framework, native.Module);
-        if (Runspace.DefaultRunspace is null)
+        Runspace? runspace = Runspace.DefaultRunspace;
+        if (runspace is null)
             return;
+        Probes probes = Runspaces.GetValue(runspace, static _ => new());
+        lock (probes) {
+            // A working adapter already selected its runtime. Rediscover only after the managed assembly set
+            // changes (for example a consumer is imported), or when a previous renderer load failed.
+            if (probes.Formats.TryGetValue(format, out Probe previous) && previous.AssemblyCount == assemblyCount
+                && ReferenceEquals(previous.Framework, OutputRenderer.PreferredFramework(format)) && OutputRenderer.IsRendererReady(format))
+                return;
+            EnsureCore(format, native);
+            probes.Formats[format] = new(AppDomain.CurrentDomain.GetAssemblies().Length, OutputRenderer.PreferredFramework(format));
+        }
+    }
+
+    private static void EnsureCore(OutputFormat format, NativeOutput native) {
+        (string framework, string module) = (native.Framework, native.Module);
         using var pipeline = PowerShell.Create(RunspaceMode.CurrentRunspace);
         pipeline.AddCommand("Microsoft.PowerShell.Core\\Get-Module").AddParameter("Name", module);
         Collection<PSObject> modules = pipeline.Invoke();

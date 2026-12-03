@@ -32,6 +32,34 @@ public static partial class VT {
     /// <summary>Deletes every Kitty placement on the current screen and frees its image data. Text is unaffected.</summary>
     public const string DeleteKittyPlacements = "\u001b_Ga=d,d=A,q=2\u001b\\";
 
+    internal static void DeleteKittyImage(TextBufferWriter writer, uint id) {
+        writer.Write("\u001b_Ga=d,d=I,i=");
+        writer.Write((long)id);
+        writer.Write(",q=2;\u001b\\");
+    }
+
+    /// <summary>Assigns a pager-owned ID without copying or re-encoding the retained payload.</summary>
+    internal static void WriteKittyImage(TextBufferWriter writer, TerminalImage image, uint id) {
+        ReadOnlySpan<char> payload = image.Payload.Span;
+        int separator = payload.IndexOf(';');
+        if (!payload.StartsWith("\u001b_G", StringComparison.Ordinal) || separator < 0) {
+            WriteImage(writer, image);
+            return;
+        }
+        writer.Write("\u001b_Gi=");
+        writer.Write((long)id);
+        // Captured output may already have an ID or placement ID. The pager owns both.
+        foreach (Range range in payload[3..separator].Split(',')) {
+            ReadOnlySpan<char> control = payload[3..separator][range];
+            if (control.IsEmpty || control.StartsWith("i=", StringComparison.Ordinal) || control.StartsWith("I=", StringComparison.Ordinal)
+                || control.StartsWith("p=", StringComparison.Ordinal))
+                continue;
+            writer.Write(',');
+            writer.Write(control);
+        }
+        writer.Write(payload[separator..]);
+    }
+
     /// <summary>
     /// Draws a retained image at the cursor. Sixel scrolling is disabled for the placement; Kitty, iTerm2 and
     /// Good Image payloads are written as they were received.

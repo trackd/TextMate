@@ -12,12 +12,24 @@ namespace PSTextMate.Markdown;
 /// <summary>Shared Markdown content, styling and layout, without a UI framework.</summary>
 public sealed partial class MarkdownPresentation : IMarkdownPresentation {
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
-        .UseEmphasisExtras().UseTaskLists().UsePipeTables().UseAutoLinks().Build();
+        .UseEmphasisExtras().UseTaskLists().UsePipeTables(new PipeTableOptions { UseHeaderForColumnCount = true }).UseAutoLinks().Build();
+
+    private static readonly ConditionalWeakTable<HighlightedDocument, ParsedDocument> Parsed = new();
+
+    private sealed class ParsedDocument(string source) {
+        internal readonly MarkdownDocument Blocks = Markdig.Markdown.Parse(source, Pipeline);
+        internal readonly Dictionary<CodeBlock, HighlightedDocument> Code = [];
+    }
 
     public HighlightedDocument Render(HighlightedDocument document, RendererOptions options) {
-        var worker = new Worker(document, options);
-        worker.Blocks(Markdig.Markdown.Parse(document.Source, Pipeline));
-        return worker.Build();
+        ParsedDocument parsed = Parsed.GetValue(document, static source => new(source.Source));
+        // The tree is read-only. Serialize its per-document code cache without retaining documents globally.
+        lock (parsed) {
+            Images.ImagePresentation.BeginRender(document);
+            var worker = new Worker(document, options, parsed);
+            worker.Blocks(parsed.Blocks);
+            return worker.Build();
+        }
     }
 
     [GeneratedRegex("<img\\b[^>]*>", RegexOptions.IgnoreCase)]
@@ -31,13 +43,15 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
         private readonly PresentedTextBuilder _output = new();
         private readonly ContentStyleResolver _styles;
         private readonly int _width;
+        private readonly ParsedDocument _parsed;
         private bool _hasBlock;
 
-        internal Worker(HighlightedDocument original, RendererOptions options) {
+        internal Worker(HighlightedDocument original, RendererOptions options, ParsedDocument parsed) {
             _original = original;
             _options = options;
             _width = options.Width > 0 ? options.Width : 80;
             _styles = new ContentStyleResolver(original);
+            _parsed = parsed;
         }
 
         internal HighlightedDocument Build() => _output.Build(_original);
@@ -76,7 +90,7 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
                     Code(code, "code", indent);
                     break;
                 case QuoteBlock quote:
-                    var child = new Worker(_original, _options with { Width = Math.Max(8, _width - indent - 2) });
+                    var child = new Worker(_original, _options with { Width = Math.Max(8, _width - indent - 2) }, _parsed);
                     child.Blocks(quote);
                     Box(child.Build(), "quote", indent);
                     break;
@@ -219,6 +233,10 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
         }
 
         private void Code(CodeBlock code, string language, int indent) {
+            if (_parsed.Code.TryGetValue(code, out HighlightedDocument? retained)) {
+                Box(retained, language, indent);
+                return;
+            }
             string content = code.Lines.ToString().TrimEnd('\r', '\n');
             HighlightedDocument highlighted;
             try {
@@ -229,6 +247,7 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
             catch (ArgumentException) {
                 highlighted = SyntaxHighlighter.Highlight(content, "plaintext", _original.Theme, false, false, _original.Catalog);
             }
+            _parsed.Code.Add(code, highlighted);
             Box(highlighted, language, indent);
         }
 
@@ -302,11 +321,17 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
 
         private void Table(Table table, int indent) {
             int columns = table.ColumnDefinitions.Count;
+            // PowerShell's Markdig 0.44 can retain an unused definition after a trailing pipe.
+            // Real empty cells still count: only discard definitions with no cell in any row.
+            int actualColumns = 0;
+            foreach (TableRow row in table)
+                actualColumns = Math.Max(actualColumns, row.Count);
+            columns = Math.Min(columns, actualColumns);
             if (columns == 0)
                 return;
             var rows = new List<HighlightedDocument[]>();
             int[] widths = new int[columns];
-            foreach (TableRow row in table.Cast<TableRow>()) {
+            foreach (TableRow row in table) {
                 var cells = new HighlightedDocument[columns];
                 for (int column = 0; column < columns; column++) {
                     var builder = new PresentedTextBuilder();
@@ -352,9 +377,12 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
             }
             TextStyle border = Style(ContentRole.Table);
             void Rule(char left, char middle, char right) {
-                _output.Append(new string(' ', indent) + left, border);
-                for (int i = 0; i < columns; i++)
-                    _output.Append(new string('─', widths[i] + 2) + (i + 1 < columns ? middle : right), border);
+                _output.AppendRepeated(' ', indent, border);
+                _output.AppendRepeated(left, 1, border);
+                for (int i = 0; i < columns; i++) {
+                    _output.AppendRepeated('─', widths[i] + 2, border);
+                    _output.AppendRepeated(i + 1 < columns ? middle : right, 1, border);
+                }
             }
             Rule('╭', '┬', '╮');
             for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++) {

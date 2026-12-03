@@ -1,6 +1,6 @@
 <Project>
   <!--
-    Shared by the optional extension assemblies (renderers and presentations). They load beside the core module
+    Shared by the optional renderer assemblies. They load beside the core module
     and never ship their own copy of it, its engine, its licences or its assets.
   -->
   <PropertyGroup>

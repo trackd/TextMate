@@ -130,7 +130,7 @@ public sealed class TerminalImageTests {
     }
 
     [Fact]
-    public void Pager_RemovesKittyPlacementsBeforeRedrawingAndOnExit() {
+    public void Pager_RetainsKittyPlacementsAcrossUnchangedFrames() {
         string kitty = "\u001b_Ga=T,f=100,c=2,r=1;" + PngHeader(8, 8) + ST;
         using var spool = new PagerSpool();
         spool.Append(VT.Parse(kitty));
@@ -145,13 +145,12 @@ public sealed class TerminalImageTests {
         Assert.DoesNotContain(VT.DeleteKittyPlacements, first);
         Assert.True(frame.HasKittyPlacements);
 
-        // A redraw removes the previous placement before placing the image again.
+        // Text updates do not erase Kitty's independent image layer.
         terminal.Output.Clear();
         frame.Draw(state, terminal);
         string second = terminal.Output.ToString();
-        int deleted = second.IndexOf(VT.DeleteKittyPlacements, StringComparison.Ordinal);
-        Assert.True(deleted >= 0);
-        Assert.True(second.IndexOf("a=T", StringComparison.Ordinal) > deleted);
+        Assert.DoesNotContain("\u001b_G", second);
+        Assert.True(frame.HasKittyPlacements);
     }
 
     [Fact]

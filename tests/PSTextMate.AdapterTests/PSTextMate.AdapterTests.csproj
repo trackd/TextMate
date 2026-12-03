@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Markdig.Signed" Version="0.44.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="Spectre.Console" Version="0.54.0" />
     <PackageReference Include="Spectre.Console.Testing" Version="0.54.0" />
@@ -23,8 +24,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PSTextMate\PSTextMate.csproj" />
-    <ProjectReference Include="../../src/PSTextMate.Markdown/PSTextMate.Markdown.csproj" />
-    <ProjectReference Include="../../src/PSTextMate.Images/PSTextMate.Images.csproj" />
     <ProjectReference Include="..\..\src\PSTextMate.Spectre\PSTextMate.Spectre.csproj" />
     <ProjectReference Include="..\..\src\PSTextMate.XenoAtom\PSTextMate.XenoAtom.csproj" />
   </ItemGroup>

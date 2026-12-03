@@ -32,6 +32,7 @@ public static partial class SyntaxHighlighter {
         internal readonly ConcurrentDictionary<(string Scope, ResolvedTheme Theme), TokenizerSlot> Tokenizers = new();
     }
     private static readonly ConditionalWeakTable<HighlightingSnapshot, EngineState> States = [];
+    [ThreadStatic] private static List<HighlightedLine>? _plainLines;
 
     internal static Theme GetTheme(string name, HighlightingSnapshot? catalog = null) => GetResolvedTheme(name, catalog ?? HighlightingExtensions.Snapshot).Theme;
     private static ResolvedTheme GetResolvedTheme(string name, HighlightingSnapshot catalog) => States.GetOrCreateValue(catalog).Themes.GetOrAdd(name,
@@ -138,18 +139,27 @@ public static partial class SyntaxHighlighter {
     }
 
     internal static HighlightedDocument PlainText(string source, bool lineNumbers = false, string theme = "DarkPlus", HighlightingSnapshot? catalog = null) {
-        var lines = new List<HighlightedLine>();
-        int start = 0;
-        while (start <= source.Length) {
-            int length = source.AsSpan(start).IndexOfAny('\r', '\n');
-            if (length < 0)
-                length = source.Length - start;
-            lines.Add(new(start, length, 0, 0));
-            int end = start + length;
-            if (end == source.Length)
-                break;
-            start = end + (source[end] == '\r' && end + 1 < source.Length && source[end + 1] == '\n' ? 2 : 1);
+        List<HighlightedLine> lines = _plainLines ?? new();
+        _plainLines = null;
+        try {
+            int start = 0;
+            while (start <= source.Length) {
+                int length = source.AsSpan(start).IndexOfAny('\r', '\n');
+                if (length < 0)
+                    length = source.Length - start;
+                lines.Add(new(start, length, 0, 0));
+                int end = start + length;
+                if (end == source.Length)
+                    break;
+                start = end + (source[end] == '\r' && end + 1 < source.Length && source[end + 1] == '\n' ? 2 : 1);
+            }
+            return new(source, "plaintext", theme, lineNumbers, [], [.. lines], 0, catalog: catalog);
         }
-        return new(source, "plaintext", theme, lineNumbers, [], [.. lines], 0, catalog: catalog);
+        finally {
+            lines.Clear();
+            // Return immutable result arrays to callers; retain only bounded, single-thread scratch storage.
+            if (lines.Capacity <= 8192)
+                _plainLines ??= lines;
+        }
     }
 }

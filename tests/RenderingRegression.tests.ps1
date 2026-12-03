@@ -160,12 +160,30 @@ foreach ($file in [IO.Directory]::GetFiles((Join-Path $PSScriptRoot 'lib'), '*.d
                 $value.GetType().GetInterface('Spectre.Console.Rendering.IRenderable').Assembly
             }
             else { $value.GetType().BaseType.Assembly }
+            # Warm the discovery cache, then import the consumer into a fresh framework context.
+            $null = 'Write-Output 1' | Format-PowerShell -OutputFormat $format -ErrorAction Stop
+            $consumerFile = Join-Path $moduleRoot $module "$module.psm1"
+            $consumerScript = [IO.File]::ReadAllText($consumerFile).Replace('TextMate.TestConsumer', 'TextMate.TestConsumer.Reloaded')
+            $reloadedRoot = Join-Path $moduleRoot $module '2.0.0'
+            $reloadedLibrary = Join-Path $reloadedRoot 'lib'
+            $null = New-Item -Path $reloadedLibrary -ItemType Directory -Force
+            Copy-Item -Path (Join-Path (Split-Path $consumerFile) 'lib' '*.dll') -Destination $reloadedLibrary
+            $reloadedFile = Join-Path $reloadedRoot "$module.psm1"
+            [IO.File]::WriteAllText($reloadedFile, $consumerScript)
+            Remove-Module -Name $module -Force
+            Import-Module $reloadedFile -Force
+            $reloaded = 'Write-Output 1' | Format-PowerShell -OutputFormat $format -ErrorAction Stop
+            $reloadedFramework = if ($format -eq 'Spectre') {
+                $reloaded.GetType().GetInterface('Spectre.Console.Rendering.IRenderable').Assembly
+            }
+            else { $reloaded.GetType().BaseType.Assembly }
             [pscustomobject]@{
                 FirstFailed = $failed
                 Type = $value.GetType().FullName
                 ConvertedType = [PSTextMate.Rendering.OutputRenderer]::GetDocument($value).ConvertTo($format).GetType().FullName
                 Imported = [bool](Get-Module $module)
                 Context = [System.Runtime.Loader.AssemblyLoadContext]::GetLoadContext($frameworkAssembly).Name
+                ReloadedContext = [System.Runtime.Loader.AssemblyLoadContext]::GetLoadContext($reloadedFramework).Name
                 Runtime = $frameworkAssembly.GetName().Name
                 Text = [PSTextMate.Rendering.OutputRenderer]::GetDocument($value).Text
             } | ConvertTo-Json -Compress
@@ -177,6 +195,7 @@ foreach ($file in [IO.Directory]::GetFiles((Join-Path $PSScriptRoot 'lib'), '*.d
         $result.Type | Should -Be $Type
         $result.ConvertedType | Should -Be $Type
         $result.Context | Should -BeExactly 'TextMate.TestConsumer'
+        $result.ReloadedContext | Should -BeExactly 'TextMate.TestConsumer.Reloaded'
         $result.Runtime | Should -BeExactly $Runtime
         $result.Text | Should -BeExactly 'Write-Output 1'
     }

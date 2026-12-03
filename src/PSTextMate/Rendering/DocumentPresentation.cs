@@ -15,10 +15,16 @@ public interface IImagePresentation {
 public static class DocumentPresentation {
     // Cached by TerminalCapabilities; reading it never performs terminal I/O.
     internal static TerminalGraphics GetTerminalGraphics() => TerminalCapabilities.Current.Graphics;
-    private static readonly Lazy<IMarkdownPresentation> Markdown = new(static () =>
-        OutputRenderer.LoadPresentation<IMarkdownPresentation>("Markdown", "MarkdownPresentation"));
-    private static readonly Lazy<IImagePresentation?> Images = new(static () =>
-        OutputRenderer.HasPresentation("Images") ? OutputRenderer.LoadPresentation<IImagePresentation>("Images", "ImagePresentation") : null);
+    private static readonly Lazy<IMarkdownPresentation> Markdown = new(static () => new PSTextMate.Markdown.MarkdownPresentation());
+    private static readonly Lazy<IImagePresentation> Images = new(static () => new PSTextMate.Images.ImagePresentation());
+    private static readonly ConditionalWeakTable<HighlightedDocument, DocumentLayout> Layouts = new();
+
+    private sealed class DocumentLayout {
+        internal RendererOptions Options;
+        internal TerminalGraphics Graphics;
+        internal int Height;
+        internal HighlightedDocument? Document;
+    }
 
     public static HighlightedDocument? Image(HighlightedDocument document, string source, RendererOptions options) =>
         Images.Value?.Render(document, source, options.BaseDirectory, options.Width > 0 ? options.Width : 80, options.Height);
@@ -32,16 +38,34 @@ public static class DocumentPresentation {
         int width = options.Width > 0 ? options.Width : 80;
         if (width < 1)
             throw new ArgumentOutOfRangeException(nameof(options), "Presentation width must be positive.");
-        if (document.Language == "markdown" && !options.Alternate) {
-            int reserved = document.ShowLineNumbers ? document.LineCount.ToString(CultureInfo.InvariantCulture).Length + 3 : 0;
-            while (true) {
-                HighlightedDocument result = Markdown.Value.Render(document, options with { Width = Math.Max(1, width - reserved) });
-                int actual = document.ShowLineNumbers ? result.LineCount.ToString(CultureInfo.InvariantCulture).Length + 3 : 0;
-                if (actual <= reserved)
-                    return result.WithLayoutContext(document, options);
-                reserved = actual;
-            }
+        bool markdown = document.Language == "markdown" && !options.Alternate;
+        DocumentLayout layout = Layouts.GetValue(document, static _ => new());
+        TerminalGraphics graphics = markdown ? GetTerminalGraphics() : default;
+        int height = markdown ? options.Height > 0 ? options.Height : !Console.IsOutputRedirected ? Math.Max(1, Console.WindowHeight - 2) : 30 : 0;
+        lock (layout) {
+            if (layout.Document is not null && layout.Options == options && layout.Graphics == graphics && layout.Height == height
+                && (!markdown || !PSTextMate.Images.ImagePresentation.HasFailures(document)))
+                return layout.Document;
+            layout.Document = markdown ? PrepareMarkdown(document, options, width) : PrepareText(document, options, width);
+            layout.Options = options;
+            layout.Graphics = graphics;
+            layout.Height = height;
+            return layout.Document;
         }
+    }
+
+    private static HighlightedDocument PrepareMarkdown(HighlightedDocument document, RendererOptions options, int width) {
+        int reserved = document.ShowLineNumbers ? LineNumberGutter.Width(document.LineCount) : 0;
+        while (true) {
+            HighlightedDocument result = Markdown.Value.Render(document, options with { Width = Math.Max(1, width - reserved) });
+            int actual = document.ShowLineNumbers ? LineNumberGutter.Width(result.LineCount) : 0;
+            if (actual <= reserved)
+                return result.WithLayoutContext(document, options);
+            reserved = actual;
+        }
+    }
+
+    private static HighlightedDocument PrepareText(HighlightedDocument document, RendererOptions options, int width) {
         bool needsNormalization = document.Text.AsSpan().IndexOfAny('\t', '\r') >= 0 || TerminalText.HasControls(document.Text);
         int gutter = document.ShowLineNumbers ? LineNumberGutter.Width(document.LineCount) : 0;
         int contentWidth = Math.Max(1, width - gutter);

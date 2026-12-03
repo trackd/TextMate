@@ -11,28 +11,64 @@ namespace PSTextMate.Images;
 /// </summary>
 public sealed class ImagePresentation : IImagePresentation {
     private const int MaximumImageBytes = 32 * 1024 * 1024;
+    private const int MaximumImagePixels = 64 * 1024 * 1024;
     private static readonly Lazy<HttpClient> ImageClient = new(static () => new HttpClient {
         Timeout = TimeSpan.FromSeconds(5),
         MaxResponseContentBufferSize = MaximumImageBytes
     });
+    private static readonly ConditionalWeakTable<HighlightedDocument, SourceCache> Sources = new();
+
+    private sealed class SourceCache {
+        internal readonly Dictionary<(string Source, string? Directory), byte[]> Bytes = [];
+        internal int Size;
+        internal bool Failed;
+    }
+
+    internal static bool HasFailures(HighlightedDocument document) {
+        if (!Sources.TryGetValue(document, out SourceCache? cache))
+            return false;
+        lock (cache)
+            return cache.Failed;
+    }
+
+    internal static void BeginRender(HighlightedDocument document) {
+        if (Sources.TryGetValue(document, out SourceCache? cache)) {
+            lock (cache)
+                cache.Failed = false;
+        }
+    }
 
     /// <summary>The capabilities TextMate probed once for the session; reading them performs no terminal I/O.</summary>
     public TerminalGraphics GetTerminalGraphics() => TerminalCapabilities.Current.Graphics;
 
     public HighlightedDocument? Render(HighlightedDocument document, string source, string? baseDirectory, int width, int height = 0) {
+        HighlightedDocument? result = RenderImage(document, source, baseDirectory, width, height);
+        if (result is null) {
+            SourceCache cache = Sources.GetValue(document, static _ => new());
+            lock (cache)
+                cache.Failed = true;
+        }
+        return result;
+    }
+
+    private static HighlightedDocument? RenderImage(HighlightedDocument document, string source, string? baseDirectory, int width, int height) {
         if (height <= 0)
             height = !Console.IsOutputRedirected ? Math.Max(1, Console.WindowHeight - 2) : 30;
         width = Math.Max(1, width);
         TerminalGraphics graphics = TerminalCapabilities.Current.Graphics;
         Stream? image;
         try {
-            image = TryOpenImage(source, baseDirectory);
+            image = OpenImage(document, source, baseDirectory);
         }
         catch (Exception error) when (error is IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
             // Unreachable or unreadable images keep their clickable label.
             return null;
         }
         using (image) {
+            // Apply the same header and pixel budget before invoking an optional decoder.
+            if (image is not null && ImageHeader.TryRead(image, out ImageDimensions size)
+                && (long)size.Width * size.Height > MaximumImagePixels)
+                return null;
             if (image is not null && RenderBuiltIn(document, image, graphics, width, height) is { } drawn)
                 return drawn;
             if (image is not null)
@@ -43,6 +79,36 @@ public sealed class ImagePresentation : IImagePresentation {
                     return RenderInRunspace(document, source, baseDirectory, image, graphics, width, height);
             }
             return null;
+        }
+    }
+
+    private static MemoryStream? OpenImage(HighlightedDocument document, string source, string? baseDirectory) {
+        SourceCache cache = Sources.GetValue(document, static _ => new());
+        lock (cache) {
+            var key = (source, baseDirectory);
+            if (cache.Bytes.TryGetValue(key, out byte[]? retained))
+                return new MemoryStream(retained, 0, retained.Length, writable: false, publiclyVisible: true);
+            using Stream? input = TryOpenImage(source, baseDirectory);
+            if (input is null)
+                return null;
+            long length = input.Length - input.Position;
+            if (length is <= 0 or > MaximumImageBytes)
+                throw new InvalidDataException("Image files must be between 1 byte and 32 MiB.");
+            byte[] bytes;
+            if (input is MemoryStream memory && memory.TryGetBuffer(out ArraySegment<byte> buffer)
+                && input.Position == 0 && buffer.Offset == 0 && buffer.Count == buffer.Array!.Length) {
+                bytes = buffer.Array;
+            }
+            else {
+                bytes = GC.AllocateUninitializedArray<byte>((int)length);
+                input.ReadExactly(bytes);
+            }
+            // Cache only successful reads, bounded both by bytes and entries for this document's lifetime.
+            if (cache.Bytes.Count < 16 && cache.Size <= MaximumImageBytes - bytes.Length) {
+                cache.Bytes.Add(key, bytes);
+                cache.Size += bytes.Length;
+            }
+            return new MemoryStream(bytes, 0, bytes.Length, writable: false, publiclyVisible: true);
         }
     }
 
@@ -68,12 +134,26 @@ public sealed class ImagePresentation : IImagePresentation {
             return null;
         if (!ImageHeader.TryRead(image, out ImageDimensions dimensions))
             return null;
+        if ((long)dimensions.Width * dimensions.Height > MaximumImagePixels)
+            return null;
         (int columns, int rows) = ImageSizing.Fit(dimensions, graphics with { Sixel = false }, width, height);
-        byte[] bytes = new byte[image.Length - start];
-        image.ReadExactly(bytes);
+        var pixels = ImageSizing.FitPixels(dimensions, graphics, width, height);
+        TerminalImageWriter.Sizing sizing = pixels.Width == dimensions.Width && pixels.Height == dimensions.Height
+            ? TerminalImageWriter.Sizing.Native
+            : (double)width * graphics.CellWidth / dimensions.Width <= (double)height * graphics.CellHeight / dimensions.Height
+                ? TerminalImageWriter.Sizing.Width : TerminalImageWriter.Sizing.Height;
+        ReadOnlyMemory<byte> bytes;
+        if (image is MemoryStream memory && memory.TryGetBuffer(out ArraySegment<byte> buffer)) {
+            bytes = buffer.AsMemory().Slice((int)start, (int)(image.Length - start));
+        }
+        else {
+            byte[] copy = GC.AllocateUninitializedArray<byte>(checked((int)(image.Length - start)));
+            image.ReadExactly(copy);
+            bytes = copy;
+        }
         string payload = protocol == TerminalImageProtocol.Kitty
-            ? TerminalImageWriter.Kitty(bytes, columns, rows)
-            : TerminalImageWriter.InlineImage(bytes, columns, rows);
+            ? TerminalImageWriter.Kitty(bytes, columns, rows, sizing)
+            : TerminalImageWriter.InlineImage(bytes, pixels.Width, pixels.Height, pixels: true);
         // Reserve the rectangle. Outputs that cannot draw graphics show it as blank space below the image's label.
         var builder = new PresentedTextBuilder();
         for (int row = 0; row < rows; row++) {
@@ -193,10 +273,9 @@ public sealed class ImagePresentation : IImagePresentation {
             using HttpResponseMessage response = ImageClient.Value.Send(request);
             response.EnsureSuccessStatusCode();
             using Stream content = response.Content.ReadAsStream();
-            var buffer = new MemoryStream();
-            content.CopyTo(buffer);
-            buffer.Position = 0;
-            return buffer;
+            byte[] bytes = GC.AllocateUninitializedArray<byte>(checked((int)content.Length));
+            content.ReadExactly(bytes);
+            return new MemoryStream(bytes, 0, bytes.Length, writable: false, publiclyVisible: true);
         }
         string path = uri?.IsFile == true ? uri.LocalPath : source;
         if (!Path.IsPathRooted(path) && baseDirectory is not null)

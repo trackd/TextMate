@@ -11,6 +11,7 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
     int CellWidth, int CellHeight, bool Probed) {
     private static readonly Lock Gate = new();
     private static TerminalCapabilities? _probed;
+    private static TerminalCapabilities? _environment;
     private static (int Columns, int Rows) _probedWindow;
     private static bool _attempted;
     private static bool _overridden;
@@ -19,7 +20,21 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
     public bool CellSizeMeasured { get; init; }
 
     /// <summary>The probed capabilities, or the environment's when no probe has answered.</summary>
-    public static TerminalCapabilities Current => Volatile.Read(ref _probed) ?? FromEnvironment(Environment.GetEnvironmentVariable);
+    public static TerminalCapabilities Current {
+        get {
+            TerminalCapabilities? current = Volatile.Read(ref _probed) ?? Volatile.Read(ref _environment);
+            if (current is not null)
+                return current;
+            lock (Gate) {
+                current = _probed ?? _environment;
+                if (current is null) {
+                    current = FromEnvironment(Environment.GetEnvironmentVariable);
+                    Volatile.Write(ref _environment, current);
+                }
+                return current;
+            }
+        }
+    }
 
     /// <summary>Capabilities as the renderers use them. Good Image is a preview protocol and never selected automatically.</summary>
     public TerminalGraphics Graphics => new(Sixel, CellWidth, CellHeight, Kitty, InlineImage);
@@ -78,12 +93,13 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
         }
     }
 
-    /// <summary>Forgets probe results and any <see cref="Set"/> override; the next eligible command probes again.</summary>
+    /// <summary>Forgets environment detection, probe results and any <see cref="Set"/> override; the next eligible command probes again.</summary>
     public static void Reset() {
         lock (Gate) {
             _overridden = false;
             _attempted = false;
             Volatile.Write(ref _probed, null);
+            Volatile.Write(ref _environment, null);
         }
     }
 

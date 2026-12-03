@@ -2,6 +2,20 @@
 namespace PSTextMate.Images;
 
 internal static class ImageSizing {
+    internal static (int Width, int Height) FitPixels(ImageDimensions source, TerminalGraphics cells, int columns, int rows) {
+        ArgumentOutOfRangeException.ThrowIfLessThan(source.Width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(source.Height, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(columns, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(cells.CellWidth, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(cells.CellHeight, 1);
+        long width = (long)columns * cells.CellWidth;
+        long height = (long)rows * cells.CellHeight;
+        double scale = Math.Min(1, Math.Min((double)width / source.Width, (double)height / source.Height));
+        return (Math.Max(1, (int)Math.Min(int.MaxValue, Math.Min(width, Math.Ceiling(source.Width * scale)))),
+            Math.Max(1, (int)Math.Min(int.MaxValue, Math.Min(height, Math.Ceiling(source.Height * scale)))));
+    }
+
     internal static (int Width, int Height) Fit(ImageDimensions source, TerminalGraphics cells, int columns, int rows) {
         ArgumentOutOfRangeException.ThrowIfLessThan(source.Width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(source.Height, 1);

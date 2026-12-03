@@ -29,8 +29,8 @@
     <ProjectReference Include="../PSTextMate.ALC/PSTextMate.ALC.csproj" />
     <InternalsVisibleTo Include="PSTextMate.Spectre" />
     <InternalsVisibleTo Include="PSTextMate.XenoAtom" />
-    <InternalsVisibleTo Include="PSTextMate.Markdown" />
-    <InternalsVisibleTo Include="PSTextMate.Images" />
+    <!-- Use the parser supplied by PowerShell; standalone consumers supply its runtime. -->
+    <PackageReference Include="Markdig.Signed" Version="0.44.0" PrivateAssets="all" ExcludeAssets="runtime" />
     <InternalsVisibleTo Include="PSTextMate.AdapterTests" />
     <InternalsVisibleTo Include="PSTextMate.Tests" />
   </ItemGroup>
