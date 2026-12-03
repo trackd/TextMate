@@ -45,9 +45,10 @@ public static class OutputRenderer {
         if (format == OutputFormat.Text)
             return DocumentPresentation.Prepare(document, options);
         if (NativeOutput.For(format) is not null) {
-            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
+            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            foreach (Assembly assembly in assemblies) {
                 if (assembly.FullName?.StartsWith("System.Management.Automation,", StringComparison.Ordinal) == true) {
-                    EnsureConsumer(format);
+                    EnsureConsumer(format, assemblies.Length);
                     break;
                 }
             }
@@ -67,7 +68,11 @@ public static class OutputRenderer {
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void EnsureConsumer(OutputFormat format) => OptionalOutputModule.Ensure(format);
+    private static void EnsureConsumer(OutputFormat format, int assemblyCount) => OptionalOutputModule.Ensure(format, assemblyCount);
+
+    internal static bool IsRendererReady(OutputFormat format) => Renderers.TryGetValue(format, out Lazy<IOutputRenderer>? renderer) && renderer.IsValueCreated;
+
+    internal static Assembly? PreferredFramework(OutputFormat format) => Frameworks.GetValueOrDefault(format);
 
     internal static bool TryGetDocument(object value, out HighlightedDocument? document) {
         if (value is TextContent content) {
@@ -176,29 +181,6 @@ public static class OutputRenderer {
         return (IOutputRenderer)Activator.CreateInstance(assembly.GetType(native.RendererType, throwOnError: true)!)!;
     }
 
-    /// <summary>Loads an optional presentation assembly and creates its entry type, for example Markdown and MarkdownPresentation.</summary>
-    internal static T LoadPresentation<T>(string name, string typeName) {
-        string directory = Path.GetDirectoryName(typeof(OutputRenderer).Assembly.Location)!;
-        string pluginDirectory = Path.Combine(directory, "presentation", name);
-        string assemblyName = "PSTextMate." + name;
-        string path = Path.Combine(pluginDirectory, assemblyName + ".dll");
-        if (!File.Exists(path)) {
-            pluginDirectory = directory;
-            path = Path.Combine(directory, assemblyName + ".dll");
-        }
-        if (!File.Exists(path))
-            throw new InvalidOperationException($"The shared {name} presentation assembly is missing: '{path}'.");
-        var context = new RendererLoadContext(pluginDirectory);
-        Assembly assembly = context.LoadFromAssemblyPath(path);
-        return (T)Activator.CreateInstance(assembly.GetType(assemblyName + "." + typeName, throwOnError: true)!)!;
-    }
-
-    internal static bool HasPresentation(string name) {
-        string directory = Path.GetDirectoryName(typeof(OutputRenderer).Assembly.Location)!;
-        return File.Exists(Path.Combine(directory, "presentation", name, "PSTextMate." + name + ".dll"))
-            || File.Exists(Path.Combine(directory, "PSTextMate." + name + ".dll"));
-    }
-
     private sealed class RendererLoadContext(string directory, Assembly? framework = null, string? frameworkPrefix = null) : AssemblyLoadContext {
         protected override Assembly? Load(AssemblyName name) {
             Assembly core = typeof(OutputRenderer).Assembly;
@@ -220,10 +202,6 @@ public static class OutputRenderer {
                     return assembly;
             }
             string path = Path.Combine(directory, name.Name + ".dll");
-            if (!File.Exists(path) && name.Name == "Markdig.Signed") {
-                string root = Path.GetDirectoryName(typeof(OutputRenderer).Assembly.Location)!;
-                path = Path.Combine(root, "presentation", "Markdown", name.Name + ".dll");
-            }
             return File.Exists(path) ? LoadFromAssemblyPath(path) : null;
         }
     }

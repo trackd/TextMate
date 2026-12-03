@@ -150,8 +150,8 @@ Describe 'TextMate output' {
     }
 
     It 'Draws <Name> images the terminal decodes itself without the Sixel module' -TestCases @(
-        @{ Name = 'Kitty PNG'; Kitty = $true; Inline = $false; Hex = '89504e470d0a1a0a0000000d49484452000000c800000064080600000000000000'; Protocol = 'Kitty'; Prefix = "`e_Ga=T,f=100,t=d,q=2,C=1,c=20,r=5," }
-        @{ Name = 'iTerm2 GIF'; Kitty = $false; Inline = $true; Hex = '474946383961c80064000000'; Protocol = 'InlineImage'; Prefix = "`e]1337;File=inline=1;size=12;width=20;height=5;" }
+        @{ Name = 'Kitty PNG'; Kitty = $true; Inline = $false; Hex = '89504e470d0a1a0a0000000d49484452000000c800000064080600000000000000'; Protocol = 'Kitty'; Prefix = "`e_Ga=T,f=100,t=d,q=2,C=1,m=0;" }
+        @{ Name = 'iTerm2 GIF'; Kitty = $false; Inline = $true; Hex = '474946383961c80064000000'; Protocol = 'InlineImage'; Prefix = "`e]1337;File=inline=1;size=12;width=200px;height=100px;" }
     ) {
         $imageFile = Join-Path $TestDrive 'picture.bin'
         [IO.File]::WriteAllBytes($imageFile, [Convert]::FromHexString($Hex))
@@ -396,6 +396,31 @@ Export-ModuleMember -Function ConvertTo-Sixel
         $result.AfterHighlight.Count | Should -Be 0
         $result.Source | Should -BeExactly 'Write-Output 1'
         $result.Html | Should -Match '^<pre class="textmate"'
+    }
+
+    It 'Uses PowerShell Markdig without shipping parser or presentation DLLs' {
+        $moduleFile = Join-Path $PSScriptRoot '..' 'output' 'TextMate.psd1'
+        $check = {
+            param($moduleFile)
+            $ErrorActionPreference = 'Stop'
+            Import-Module $moduleFile
+            $document = '# Host parser' | Format-Markdown
+            $parser = [AppDomain]::CurrentDomain.GetAssemblies() |
+                Where-Object { $_.GetName().Name -eq 'Markdig.Signed' }
+            [pscustomobject]@{
+                ParserPath = $parser.Location
+                ExpectedPath = Join-Path $PSHOME 'Markdig.Signed.dll'
+                Text = $document.Text
+                ShippedParsers = @(Get-ChildItem -LiteralPath (Join-Path (Split-Path $moduleFile) 'lib') -File -Recurse |
+                    Where-Object Name -In 'Markdig.Signed.dll', 'PSTextMate.Markdown.dll', 'PSTextMate.Images.dll').Count
+            } | ConvertTo-Json -Compress
+        }
+        $json = & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile
+        $LASTEXITCODE | Should -Be 0
+        $result = $json | ConvertFrom-Json
+        $result.ParserPath | Should -BeExactly $result.ExpectedPath
+        $result.ShippedParsers | Should -Be 0
+        $result.Text | Should -BeExactly 'Host parser'
     }
 
     It 'Keeps built-in output usable with renderer directories physically absent' {

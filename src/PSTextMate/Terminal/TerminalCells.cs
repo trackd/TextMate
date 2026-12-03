@@ -36,6 +36,18 @@ internal static class TerminalCells {
             return Math.Min(text.Length, Math.Max(0, columns));
         int offset = 0;
         while (offset < text.Length) {
+            // Keep the last ASCII character next to a non-ASCII character in the grapheme reader:
+            // a following combining mark, variation selector or keycap may belong to it.
+            ReadOnlySpan<char> remaining = text[offset..];
+            if (remaining.Length > 1 && remaining[0] is >= ' ' and < '\u007f' && remaining[1] is >= ' ' and < '\u007f') {
+                int ascii = remaining.IndexOfAnyExcept(PrintableAscii);
+                int run = ascii < 0 ? remaining.Length : ascii - 1;
+                int fit = Math.Min(run, Math.Max(0, columns));
+                offset += fit;
+                columns -= fit;
+                if (fit < run || ascii < 0)
+                    return offset;
+            }
             var cluster = new UnicodeGraphemes.GraphemeState(offset);
             ReadCluster(ref cluster, text);
             int width = cluster.Width;

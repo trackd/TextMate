@@ -155,7 +155,8 @@ internal sealed class PresentedTextBuilder {
     /// <param name="lineNumbers">Source line number per built line; 0 marks a wrapped continuation.</param>
     internal HighlightedDocument Build(HighlightedDocument original, int[]? lineNumbers) {
         string text = _text.ToString();
-        var lines = new List<HighlightedLine>();
+        var lines = new HighlightedLine[LineCount];
+        int lineIndex = 0;
         var ranges = new List<StyledRange>(_ranges.Count);
         int start = 0;
         int rangeIndex = 0;
@@ -175,14 +176,14 @@ internal sealed class PresentedTextBuilder {
                     break;
                 rangeIndex++;
             }
-            lines.Add(new(start, length, first, ranges.Count - first));
+            lines[lineIndex++] = new(start, length, first, ranges.Count - first);
             if (end == text.Length)
                 break;
             start = end + (text[end] == '\r' && end + 1 < text.Length && text[end + 1] == '\n' ? 2 : 1);
             while (rangeIndex < _ranges.Count && _ranges[rangeIndex].Start + _ranges[rangeIndex].Length <= start)
                 rangeIndex++;
         }
-        return original.WithPresentation(text, [.. ranges], [.. lines], _images?.ToArray(),
-            lineNumbers?.Length == lines.Count ? lineNumbers : null);
+        return original.WithPresentation(text, [.. ranges], lines, _images?.ToArray(),
+            lineNumbers?.Length == lines.Length ? lineNumbers : null);
     }
 }

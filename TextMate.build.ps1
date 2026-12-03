@@ -47,19 +47,7 @@ task Build {
         dotnet publish $folders.CsprojPath --configuration $Configuration --nologo --verbosity minimal --output $folders.DestinationPath
     }
     $null = New-Item -Path $folders.outputPath -ItemType Directory -Force
-    $markdownProject = Join-Path $PSScriptRoot 'src' 'PSTextMate.Markdown' 'PSTextMate.Markdown.csproj'
-    $markdownOutput = Join-Path $folders.DestinationPath 'presentation' 'Markdown'
-    exec {
-        dotnet publish $markdownProject --configuration $Configuration --nologo --verbosity minimal --output $markdownOutput
-    }
-    $extensionOutputs = @($markdownOutput)
-    # Lightweight optional-module bridge; no image codecs are shipped.
-    $imageProject = Join-Path $PSScriptRoot 'src' 'PSTextMate.Images' 'PSTextMate.Images.csproj'
-    $imageOutput = Join-Path $folders.DestinationPath 'presentation' 'Images'
-    exec {
-        dotnet publish $imageProject --configuration $Configuration --nologo --verbosity minimal --output $imageOutput
-    }
-    $extensionOutputs += $imageOutput
+    $extensionOutputs = @()
     foreach ($rendererName in @('Spectre', 'XenoAtom')) {
         $rendererProject = Join-Path $PSScriptRoot 'src' "PSTextMate.$rendererName" "PSTextMate.$rendererName.csproj"
         $rendererOutput = Join-Path $folders.DestinationPath 'renderers' $rendererName

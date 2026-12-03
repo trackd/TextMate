@@ -42,6 +42,7 @@ internal sealed partial class PagerFrame : IDisposable {
     }
 
     internal void Draw(PagerState state, IPagerTerminal terminal) {
+        _graphicsInvalidated = _previous.Length != state.Height || _width != state.Width;
         if (_graphicsPainted)
             _invalidate = true;
         if (_previous.Length != state.Height)
