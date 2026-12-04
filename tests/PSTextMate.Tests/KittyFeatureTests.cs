@@ -24,6 +24,9 @@ public sealed class KittyFeatureTests {
     [InlineData("\u001b_Gi=32,e=T,U=1;OK\u001b\\")]
     [InlineData("\u001b_Gi=32,e=p,U=1;OKAY\u001b\\")]
     [InlineData("\u001b_Gi=32,e=p,U=1,U=0;OK\u001b\\")]
+    [InlineData("\u001b_Gi=+32,e=p,U=1;OK\u001b\\")]
+    [InlineData("\u001b_Gi= 32,e=p,U=1;OK\u001b\\")]
+    [InlineData("\u001b_Gi=32 ,e=p,U=1;OK\u001b\\")]
     public void FeatureReplies_DoNotInferExtensionsFromIncompleteOrMismatchedEvidence(string reply) {
         TerminalCapabilities capabilities = TerminalCapabilities.FromProbe(TerminalQuery.Parse(reply), static _ => null);
         Assert.Equal(CapabilitySupport.Unknown, capabilities.GetKittySupport(KittyFeatures.UnicodePlaceholders));
@@ -52,6 +55,45 @@ public sealed class KittyFeatureTests {
             | KittyFeatures.Png | KittyFeatures.Animation | KittyFeatures.FrameComposition, result.Features);
         Assert.True((result.KnownFeatures & KittyFeatures.SourceRectangle) != 0);
         Assert.True(TerminalQuery.Probe.EndsWith("\u001b[c", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("+31")]
+    [InlineData(" 31")]
+    [InlineData("31 ")]
+    public void TransmissionReplies_RejectNonProtocolImageIds(string id) {
+        TerminalQuery.Result result = TerminalQuery.Parse($"\u001b_Gi={id};OK\u001b\\");
+        Assert.Null(result.Kitty);
+        Assert.Equal(KittyFeatures.None, result.Features);
+        Assert.Equal(KittyFeatures.None, result.KnownFeatures);
+    }
+
+    [Theory]
+    [InlineData("\u001b_Gi=35,e=a;OK\u001b\\")]
+    [InlineData("\u001b_Gi=36,e=f;OK\u001b\\")]
+    [InlineData("\u001b_Gi=35,e=a;OK\u001b\\\u001b_Gi=36,e=f;ENOTSUP\u001b\\")]
+    public void AnimationReplies_RequireBothControlAndFrameActions(string replies) {
+        var partial = TerminalCapabilities.FromProbe(TerminalQuery.Parse(replies), static _ => null);
+        Assert.Equal(CapabilitySupport.Unknown, partial.GetKittySupport(KittyFeatures.Animation));
+        var complete = TerminalCapabilities.FromProbe(TerminalQuery.Parse(replies
+            + "\u001b_Gi=36,e=f;OK\u001b\\\u001b_Gi=35,e=a;OK\u001b\\"), static _ => null);
+        Assert.Equal(CapabilitySupport.Supported, complete.GetKittySupport(KittyFeatures.Animation));
+    }
+
+    [Fact]
+    public void FeatureAssessment_ParsesSpansWithoutAllocating() {
+        KittyCapabilities state = default;
+        for (int index = 0; index < 100; index++) {
+            KittyFeatureProbe.Read("_Gi=32,e=p,U=1,C=1,x=1,y=1,w=1,h=1;OK", ref state);
+        }
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++) {
+            KittyFeatureProbe.Read("_Gi=32,e=p,U=1,C=1,x=1,y=1,w=1,h=1;OK", ref state);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(0, allocated);
+        Assert.Equal(CapabilitySupport.Supported,
+            state.GetSupport(KittyFeatures.UnicodePlaceholders | KittyFeatures.CursorMovementPolicy | KittyFeatures.SourceRectangle));
     }
 
     [Fact]
@@ -111,6 +153,32 @@ public sealed class KittyFeatureTests {
         frame.ClearGraphics(terminal);
         Assert.Equal("\u001b_Ga=d,d=I,i=1,q=2;\u001b\\", terminal.Output.ToString());
         Assert.False(frame.HasKittyPlacements);
+    }
+
+    [Theory]
+    [InlineData("", 1, 1)]
+    [InlineData("c=2,", 2, 1)]
+    [InlineData("r=2,", 4, 2)]
+    public void PlaceholderPager_PreservesNativeAndAspectRatioSizing(string sizing, int columns, int rows) {
+        using var spool = new PagerSpool();
+        spool.Append(VT.Parse($"\u001b_Ga=T,f=32,s=1,v=1,{sizing}q=2;AAAAAA==\u001b\\"));
+        for (int index = 0; index < 12; index++) spool.Append("after", TextStyle.Plain);
+        spool.Complete();
+        var state = new PagerState(spool) { KeepImagesWhole = true, KittyUnicodePlaceholders = true };
+        state.Resize(20, 6);
+        using var frame = new PagerFrame();
+        var terminal = new PlaceholderTerminal();
+        frame.Draw(state, terminal);
+        string output = terminal.Output.ToString();
+        Assert.Contains("a=T,f=32,s=1,v=1,", output);
+        Assert.DoesNotContain("U=1", output);
+        Assert.DoesNotContain("\U0010eeee", output);
+        Assert.Equal(columns, spool.ReadImage(0).Width);
+        Assert.Equal(rows, spool.ReadImage(0).Height);
+        if (rows > 1) {
+            state.Handle(new ConsoleKeyInfo('\0', ConsoleKey.DownArrow, false, false, false));
+            Assert.Equal(rows, state.Top); // The direct path must keep whole-image navigation.
+        }
     }
 
     private sealed class PlaceholderTerminal : IPagerTerminal {

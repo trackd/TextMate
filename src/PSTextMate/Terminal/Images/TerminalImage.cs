@@ -22,6 +22,7 @@ public sealed class TerminalImage {
     public TerminalImageProtocol Protocol { get; }
     /// <summary>The escape sequence(s) that draw the image at the cursor.</summary>
     public ReadOnlyMemory<char> Payload { get; }
+    internal bool CanUseKittyPlaceholders { get; }
 
     internal TerminalImage(int width, int height, ReadOnlyMemory<char> payload, TerminalImageProtocol protocol = TerminalImageProtocol.Sixel) {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
@@ -32,6 +33,29 @@ public sealed class TerminalImage {
         Height = height;
         Payload = payload;
         Protocol = protocol;
+        CanUseKittyPlaceholders = protocol == TerminalImageProtocol.Kitty
+            && width <= KittyPlaceholder.MaximumCells && height <= KittyPlaceholder.MaximumCells
+            && HasCellRectangle(payload.Span);
+    }
+
+    // Virtual placements require c/r. Adding them to native or single-dimension output
+    // can upscale or change aspect-ratio fitting, so those payloads keep direct placement.
+    private static bool HasCellRectangle(ReadOnlySpan<char> payload) {
+        int separator = payload.IndexOf(';');
+        if (!payload.StartsWith("\u001b_G", StringComparison.Ordinal) || separator < 3)
+            return false;
+        bool columns = false, rows = false;
+        ReadOnlySpan<char> controls = payload[3..separator];
+        foreach (Range range in controls.Split(',')) {
+            ReadOnlySpan<char> entry = controls[range];
+            if (entry.Length < 3 || entry[1] != '=' || entry[0] is not ('c' or 'r'))
+                continue;
+            if (!int.TryParse(entry[2..], NumberStyles.None, CultureInfo.InvariantCulture, out int size) || size <= 0)
+                continue;
+            if (entry[0] == 'c') columns = true;
+            else rows = true;
+        }
+        return columns && rows;
     }
 }
 

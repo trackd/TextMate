@@ -10,7 +10,6 @@ namespace PSTextMate.Terminal;
 public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitty, bool InlineImage, bool GoodImage,
     int CellWidth, int CellHeight, bool Probed) {
     private static readonly Lock Gate = new();
-    private static readonly SearchValues<char> VersionCharacters = SearchValues.Create("0123456789.");
     private static TerminalCapabilities? _probed;
     private static TerminalCapabilities? _environment;
     private static (int Columns, int Rows) _probedWindow;
@@ -137,22 +136,9 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
         if (terminal != detected.Terminal)
             detected = Known(terminal);
         bool measured = result.CellWidth is > 0 and <= 128 && result.CellHeight is > 0 and <= 256;
-        KittyFeatures supported = KittyFeatures.None, known = KittyFeatures.None;
-        // Only kitty's own version numbers describe kitty's extension history. Other terminals
-        // must answer feature queries; a successful basic transfer does not prove extensions.
-        if (terminal == "kitty" && result.Identity is { } identity) {
-            ReadOnlySpan<char> version = identity.AsSpan(5).TrimStart("( ");
-            int end = version.IndexOfAnyExcept(VersionCharacters);
-            if (Version.TryParse(end < 0 ? version : version[..end], out Version? parsed)) {
-                known = KittyFeatures.UnicodePlaceholders | KittyFeatures.CursorMovementPolicy | KittyFeatures.SourceRectangle
-                    | KittyFeatures.RelativePlacements | KittyFeatures.Animation | KittyFeatures.FrameComposition | KittyFeatures.Png | KittyFeatures.Deflate;
-                supported = KittyFeatures.SourceRectangle | KittyFeatures.Png | KittyFeatures.Deflate;
-                if (parsed >= new Version(0, 20)) supported |= KittyFeatures.CursorMovementPolicy | KittyFeatures.Animation;
-                if (parsed >= new Version(0, 22)) supported |= KittyFeatures.FrameComposition;
-                if (parsed >= new Version(0, 28)) supported |= KittyFeatures.UnicodePlaceholders;
-                if (parsed >= new Version(0, 31)) supported |= KittyFeatures.RelativePlacements;
-            }
-        }
+        var kitty = new KittyCapabilities(result.Kitty, result.Features, result.KnownFeatures);
+        if (terminal == "kitty" && result.Identity is { } identity)
+            kitty = kitty.WithVersion(identity.AsSpan());
         return detected with {
             Terminal = terminal,
             // Answers override the environment; iTerm2 inline images have no query and keep the environment's evidence.
@@ -163,8 +149,8 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
             CellHeight = measured ? result.CellHeight : 20,
             Probed = true,
             CellSizeMeasured = measured,
-            SupportedKittyFeatures = (supported & ~result.KnownFeatures) | result.Features,
-            KnownKittyFeatures = known | result.KnownFeatures
+            SupportedKittyFeatures = kitty.Supported,
+            KnownKittyFeatures = kitty.Known
         };
     }
 
