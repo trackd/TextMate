@@ -10,8 +10,8 @@ The default formatter result is a `HighlightedDocument`. Keep it to reuse highli
 $document = 'Write-Output "hello"' | Format-PowerShell
 $renderable = $document.ToSpectre()
 $visual = $document.ToFullscreen()
-$fragment = $document.ToHtml()
-$document.ToHtmlDocument() | Set-Content -LiteralPath ./example.html -Encoding utf8
+$html = $document.ToHtml()
+$document.ToHtml() | Set-Content -LiteralPath ./example.html -Encoding utf8
 ```
 
 Spectre output belongs in a Spectre layout; Fullscreen output is a native XenoAtom visual for the application's layout and event loop. Import the consuming application before creating its native output when you need to share its framework types.
@@ -26,9 +26,9 @@ For code that inspects or renders documents directly:
 | `GetLineNumber(line)` | Source line number; zero identifies a wrapped continuation. |
 | `Images`, `GetImageBounds(index)` | Retained terminal images and their cell footprints. |
 | `WriteTo(writer, ansi)` | Write text and styling to a `TextWriter`. |
-| `ToAnsi()` | Create an ANSI string using the portable text presentation. |
-| `ToString()` | Export the selected representation: ANSI for Native, unstyled text for PlainText, or an HTML fragment for Html. |
-| `ToAnsi()` | Export styled ANSI text. |
+| `ToString()` / `ToAnsi()` | Export styled ANSI text. |
+| `ToPlainText()` | Export unstyled text as a string. |
+| `ToHtml()` | Export a complete HTML page as a string. |
 | `Source` / `ToString($false)` | Return the original source. |
 
 Presentation normalizes line endings, expands tabs to four-column stops and preserves grapheme boundaries during wrapping. Source control characters display as visible glyphs rather than executing terminal commands. Captured ANSI output can be converted separately with `VT.Parse(text)`.
@@ -67,7 +67,7 @@ $content = [TextContent]::Rows(
 $content
 $content | Out-Page
 $document = $content.ToDocument(60)
-$fragment = $document.ToHtml()
+$html = $document.ToHtml()
 
 # Compose an existing document without an ANSI round-trip.
 ('Write-Output 42' | Format-PowerShell).AsContent().Panel('PowerShell').ToDocument(60)
@@ -95,6 +95,8 @@ Reference `PSTextMate.dll` and its bundled engine dependencies. Supply the UI fr
 
 Direct image protocols need no codec library. Optional Sixel conversion requires a PowerShell runspace; callers without one retain image links when conversion is unavailable.
 
-`ToSpectre(width)`, `ToFullscreen(width)`, `ToHtml(width)` and `ToHtmlDocument(width)` accept a rendered width in terminal cells. `ToHtmlDocument()` includes the HTML page wrapper; `ToHtml()` returns a fragment.
+`ToSpectre(width)`, `ToFullscreen(width)`, `ToHtml(width)` and `ToPlainText(width)` accept a rendered width in terminal cells. `ToHtml()` returns the complete HTML page as one string.
 
-`TextContent` is a composition builder for rows, columns, panels and padding. Calling `ToDocument(width)` produces a `HighlightedDocument`. Spectre and Fullscreen conversions return their framework integration types; regular output retains the document.
+`TextContent` is a composition builder for rows, columns, panels and padding. Calling `ToDocument(width)` produces a `HighlightedDocument`. Spectre and Fullscreen conversions return their framework integration types; Native output retains the document; HTML and PlainText exports return strings.
+
+Kitty extensions are assessed separately using feature queries, with version fallbacks for kitty itself. `TerminalCapabilities.Current.GetKittySupport(feature)` reports Supported, Unsupported or Unknown. The pager uses Unicode placeholders when supported, allowing clipped images and upload reuse while scrolling; otherwise it uses direct placements. Animation and relative-placement support are reported for consumers, but Markdown images remain static.

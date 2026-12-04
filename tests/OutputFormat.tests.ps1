@@ -5,41 +5,40 @@ BeforeAll {
 }
 
 Describe 'Output format presentation parity' -Tag 'Adapter' {
-    It 'Keeps Native PlainText and Html as documents until formatting' {
-        foreach ($format in @('Native', 'PlainText', 'Html')) {
-            $document = 'Write-Output 42' | Format-PowerShell -OutputFormat $format
-            $document | Should -BeOfType ([PSTextMate.Documents.HighlightedDocument])
-            $document.OutputFormat.ToString() | Should -BeExactly $format
-            $document.Source | Should -BeExactly 'Write-Output 42'
-            $document.ToString($false) | Should -BeExactly $document.Source
-            $document.PSObject.TypeNames | Should -Not -Contain 'PSTextMate.NativeOutput'
-        }
+    It 'Returns destination types and retains a document only for Native' {
+        $document = 'Write-Output 42' | Format-PowerShell -OutputFormat Native
+        $document | Should -BeOfType ([PSTextMate.Documents.HighlightedDocument])
+        $document.Source | Should -BeExactly 'Write-Output 42'
+        $document.ToString($false) | Should -BeExactly $document.Source
         $plain = 'Write-Output 42' | Format-PowerShell -OutputFormat PlainText
-        $plain.ToString() | Should -BeExactly 'Write-Output 42'
-        ($plain | Out-String) | Should -Not -Match ([regex]::Escape("`e"))
+        $plain | Should -BeOfType ([string])
+        $plain | Should -BeExactly 'Write-Output 42'
+        $html = 'Write-Output 42' | Format-PowerShell -OutputFormat Html
+        $html | Should -BeOfType ([string])
+        $html | Should -Match '^<!doctype html>'
+        $html | Should -Match '</body></html>$'
     }
-
     It 'Converts documents at the requested rendered width' {
         $document = 'abcdefghijklmnopqrstuvwxyz' | Format-TextMate -Language plaintext
         $expected = $document.ConvertTo('Native', 7).Text
         $document.ToSpectre(7).Document.Text | Should -BeExactly $expected
         $document.ToFullscreen(7).Document.Text | Should -BeExactly $expected
-        [System.Net.WebUtility]::HtmlDecode(($document.ToHtml(7) -replace '<[^>]*>', '')) | Should -BeExactly $expected
-        $document.ToHtmlDocument(7) | Should -Match '^<!doctype html>'
+        [System.Net.WebUtility]::HtmlDecode(($document.ToHtml(7) -replace '<head>.*?</head>|<[^>]*>', '')) | Should -BeExactly $expected
+        $document.ToHtml(7) | Should -Match '^<!doctype html>'
     }
 
     It 'Exports shared Markdown as escaped HTML without changing its presentation' {
         $source = "# Heading`n`n**bold** and [safe](https://example.com) and [unsafe](javascript:alert).`n`n``<script>``"
         $document = $source | Format-Markdown -Width 40
         $output = $document.ConvertTo('Html')
-        $output | Should -BeOfType ([PSTextMate.Documents.HighlightedDocument])
+        $output | Should -BeOfType ([string])
         $html = $output.ToString()
         $html | Should -BeOfType ([string])
         $html | Should -Match 'font-weight:bold'
         $html | Should -Match 'href="https://example.com"'
         $html | Should -Not -Match 'href="javascript:'
         $html | Should -Not -Match '<script>'
-        $plain = [System.Net.WebUtility]::HtmlDecode(($html -replace '<[^>]*>', ''))
+        $plain = [System.Net.WebUtility]::HtmlDecode(($html -replace '<head>.*?</head>|<[^>]*>', ''))
         $plain | Should -BeExactly $document.Text
         ($source | Format-Markdown -Width 40 -OutputFormat Html).ToString() | Should -BeExactly $html
     }
@@ -51,16 +50,10 @@ Describe 'Output format presentation parity' -Tag 'Adapter' {
         $document.ToSpectre().GetType().FullName | Should -BeExactly 'PSTextMate.Spectre.TextMateRenderable'
         $document.ToFullscreen().GetType().FullName | Should -BeExactly 'PSTextMate.XenoAtom.TextMateVisual'
         $document.ToDocument().Text | Should -BeExactly $document.Text
-        $presented = [PSTextMate.Terminal.VT]::Parse("`e[31mred`e[0m")
-        foreach ($format in @('Html', 'PlainText')) {
-            $converted = $presented.ConvertTo($format)
-            $converted.ToSpectre().Document.OutputFormat.ToString() | Should -BeExactly 'Native'
-            $converted.ToFullscreen().Document.OutputFormat.ToString() | Should -BeExactly 'Native'
-        }
         $content = $document.AsContent().Panel('Code')
         $content.ToSpectre(40).Document.Text | Should -BeExactly $content.ToDocument(40).Text
         $content.ToFullscreen(40).Document.Text | Should -BeExactly $content.ToDocument(40).Text
-        $content.ToHtmlDocument(40) | Should -BeExactly $content.ToDocument(40).ToHtmlDocument(40)
+        $content.ToHtml(40) | Should -BeExactly $content.ToDocument(40).ToHtml(40)
         $expected = $document | Out-String -Width 120
         foreach ($format in @('Spectre', 'Fullscreen')) {
             ($document.ConvertTo($format) | Out-String -Width 120) | Should -BeExactly $expected

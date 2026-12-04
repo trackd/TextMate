@@ -21,11 +21,11 @@ public sealed class OutputContractTests {
     }
 
     [Fact]
-    public void PlainText_RetainsSourceWithoutEmittingStylesOrLinks() {
+    public void PlainText_ReturnsAStringWithoutStylesOrLinks() {
         HighlightedDocument source = VT.Parse("\u001b[31mred\u001b[0m \u001b]8;;https://example.com\u001b\\link\u001b]8;;\u001b\\");
-        var plain = Assert.IsType<HighlightedDocument>(source.ConvertTo(OutputFormat.PlainText));
+        string plain = Assert.IsType<string>(source.ConvertTo(OutputFormat.PlainText));
         Assert.Equal("red link", plain.ToString());
-        Assert.Equal(source.Source, plain.Source);
+        Assert.Equal(source.ToPlainText(), plain);
         Assert.Equal(plain.ToString(), OutputRenderer.Format(plain, 80));
         Assert.DoesNotContain('\u001b', plain.ToString());
     }
@@ -39,15 +39,15 @@ public sealed class OutputContractTests {
     }
 
     [Fact]
-    public void Html_RetainsDocumentAndUsesExplicitExportWidth() {
+    public void Html_ReturnsACompletePageAtTheExplicitExportWidth() {
         HighlightedDocument document = SyntaxHighlighter.Highlight("abcdefghijklmnopqrstuvwxyz", "plaintext");
-        var output = Assert.IsType<HighlightedDocument>(document.ConvertTo(OutputFormat.Html, 7));
-        Assert.Equal(document.Source, output.Source);
+        string output = Assert.IsType<string>(document.ConvertTo(OutputFormat.Html, 7));
         Assert.Equal(document.ToHtml(7), output.ToString());
         Assert.Equal(output.ToString(), OutputRenderer.Format(output));
         Assert.Equal(output.ToString(), OutputRenderer.Format(output, 1));
-        Assert.Contains("abcdefg\n", output.Text);
-        Assert.StartsWith("<!doctype html>", document.ToHtmlDocument(7));
+        Assert.Contains("abcdefg</span>\n", output);
+        Assert.StartsWith("<!doctype html>", output);
+        Assert.EndsWith("</body></html>", output);
         Assert.Throws<ArgumentOutOfRangeException>(() => document.ToHtml(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => document.ConvertTo(OutputFormat.Native, 0));
     }

@@ -162,7 +162,8 @@ public sealed class TerminalImageTests {
         terminal.Keys.Enqueue(new ConsoleKeyInfo('q', ConsoleKey.Q, false, false, false));
         TerminalPager.Run(new PagerState(spool), terminal);
         string output = terminal.Output.ToString();
-        Assert.EndsWith(VT.DeleteKittyPlacements + "<end>", output);
+        Assert.Contains("a=d,d=I,i=1,q=2;", output);
+        Assert.EndsWith("<end>", output);
     }
 
     private static (int Width, int Height) Size(TerminalImage image) => (image.Width, image.Height);

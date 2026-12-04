@@ -39,7 +39,7 @@ public static partial class VT {
     }
 
     /// <summary>Assigns a pager-owned ID without copying or re-encoding the retained payload.</summary>
-    internal static void WriteKittyImage(TextBufferWriter writer, TerminalImage image, uint id) {
+    internal static void WriteKittyImage(TextBufferWriter writer, TerminalImage image, uint id, bool virtualPlacement = false) {
         ReadOnlySpan<char> payload = image.Payload.Span;
         int separator = payload.IndexOf(';');
         if (!payload.StartsWith("\u001b_G", StringComparison.Ordinal) || separator < 0) {
@@ -48,11 +48,19 @@ public static partial class VT {
         }
         writer.Write("\u001b_Gi=");
         writer.Write((long)id);
+        if (virtualPlacement) {
+            writer.Write(",U=1,c=");
+            writer.Write(image.Width);
+            writer.Write(",r=");
+            writer.Write(image.Height);
+        }
         // Captured output may already have an ID or placement ID. The pager owns both.
         foreach (Range range in payload[3..separator].Split(',')) {
             ReadOnlySpan<char> control = payload[3..separator][range];
             if (control.IsEmpty || control.StartsWith("i=", StringComparison.Ordinal) || control.StartsWith("I=", StringComparison.Ordinal)
                 || control.StartsWith("p=", StringComparison.Ordinal))
+                continue;
+            if (virtualPlacement && control[0] is 'U' or 'c' or 'r')
                 continue;
             writer.Write(',');
             writer.Write(control);

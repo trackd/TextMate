@@ -10,6 +10,7 @@ namespace PSTextMate.Terminal;
 public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitty, bool InlineImage, bool GoodImage,
     int CellWidth, int CellHeight, bool Probed) {
     private static readonly Lock Gate = new();
+    private static readonly SearchValues<char> VersionCharacters = SearchValues.Create("0123456789.");
     private static TerminalCapabilities? _probed;
     private static TerminalCapabilities? _environment;
     private static (int Columns, int Rows) _probedWindow;
@@ -18,6 +19,12 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
 
     /// <summary>True when the cell size came from the terminal rather than the 10x20 default.</summary>
     public bool CellSizeMeasured { get; init; }
+    public KittyFeatures SupportedKittyFeatures { get; init; }
+    public KittyFeatures KnownKittyFeatures { get; init; }
+    public CapabilitySupport GetKittySupport(KittyFeatures feature) =>
+        (KnownKittyFeatures & feature & ~SupportedKittyFeatures) != 0 ? CapabilitySupport.Unsupported
+        : (SupportedKittyFeatures & feature) == feature && feature != KittyFeatures.None ? CapabilitySupport.Supported
+        : CapabilitySupport.Unknown;
 
     /// <summary>The probed capabilities, or the environment's when no probe has answered.</summary>
     public static TerminalCapabilities Current {
@@ -37,7 +44,9 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
     }
 
     /// <summary>Capabilities as the renderers use them. Good Image is a preview protocol and never selected automatically.</summary>
-    public TerminalGraphics Graphics => new(Sixel, CellWidth, CellHeight, Kitty, InlineImage);
+    public TerminalGraphics Graphics => new(Sixel, CellWidth, CellHeight, Kitty, InlineImage) {
+        KittyUnicodePlaceholders = Kitty && GetKittySupport(KittyFeatures.UnicodePlaceholders) == CapabilitySupport.Supported
+    };
 
     /// <summary>
     /// Probes once per session, and again after the window was resized, when the command owns console input:
@@ -128,6 +137,22 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
         if (terminal != detected.Terminal)
             detected = Known(terminal);
         bool measured = result.CellWidth is > 0 and <= 128 && result.CellHeight is > 0 and <= 256;
+        KittyFeatures supported = KittyFeatures.None, known = KittyFeatures.None;
+        // Only kitty's own version numbers describe kitty's extension history. Other terminals
+        // must answer feature queries; a successful basic transfer does not prove extensions.
+        if (terminal == "kitty" && result.Identity is { } identity) {
+            ReadOnlySpan<char> version = identity.AsSpan(5).TrimStart("( ");
+            int end = version.IndexOfAnyExcept(VersionCharacters);
+            if (Version.TryParse(end < 0 ? version : version[..end], out Version? parsed)) {
+                known = KittyFeatures.UnicodePlaceholders | KittyFeatures.CursorMovementPolicy | KittyFeatures.SourceRectangle
+                    | KittyFeatures.RelativePlacements | KittyFeatures.Animation | KittyFeatures.FrameComposition | KittyFeatures.Png | KittyFeatures.Deflate;
+                supported = KittyFeatures.SourceRectangle | KittyFeatures.Png | KittyFeatures.Deflate;
+                if (parsed >= new Version(0, 20)) supported |= KittyFeatures.CursorMovementPolicy | KittyFeatures.Animation;
+                if (parsed >= new Version(0, 22)) supported |= KittyFeatures.FrameComposition;
+                if (parsed >= new Version(0, 28)) supported |= KittyFeatures.UnicodePlaceholders;
+                if (parsed >= new Version(0, 31)) supported |= KittyFeatures.RelativePlacements;
+            }
+        }
         return detected with {
             Terminal = terminal,
             // Answers override the environment; iTerm2 inline images have no query and keep the environment's evidence.
@@ -137,7 +162,9 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
             CellWidth = measured ? result.CellWidth : 10,
             CellHeight = measured ? result.CellHeight : 20,
             Probed = true,
-            CellSizeMeasured = measured
+            CellSizeMeasured = measured,
+            SupportedKittyFeatures = (supported & ~result.KnownFeatures) | result.Features,
+            KnownKittyFeatures = known | result.KnownFeatures
         };
     }
 

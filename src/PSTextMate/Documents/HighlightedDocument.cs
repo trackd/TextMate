@@ -56,7 +56,6 @@ public sealed class HighlightedDocument {
         new(Source, Language, Theme, ShowLineNumbers, ranges, lines, LimitExceededCount, text, Catalog, images, lineNumbers);
 
     private HighlightedDocument(HighlightedDocument original, string? text = null, bool presented = true, bool? lineNumbers = null) {
-        OutputFormat = original.OutputFormat;
         LayoutSource = original.LayoutSource;
         LayoutOptions = original.LayoutOptions;
         Catalog = original.Catalog;
@@ -131,25 +130,17 @@ public sealed class HighlightedDocument {
 
     public string ToHtml() => HtmlRenderer.Format(this);
     public string ToHtml(int width) => HtmlRenderer.Format(PrepareExport(width));
-    public string ToHtmlDocument() => HtmlRenderer.Format(this, fullDocument: true);
-    public string ToHtmlDocument(int width) => HtmlRenderer.Format(PrepareExport(width), fullDocument: true);
 
     private HighlightedDocument PrepareExport(int width) {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         return new TextMateView(this, new RendererOptions(Width: width)).Layout(width);
     }
 
-    public void WriteHtml(TextWriter writer, bool fullDocument = false) => HtmlRenderer.Write(this, writer, fullDocument);
+    public void WriteHtml(TextWriter writer) => HtmlRenderer.Write(this, writer);
+    public string ToPlainText() => TextRenderer.FormatText(this, ansi: false);
+    public string ToPlainText(int width) => TextRenderer.FormatText(PrepareExport(width), ansi: false);
 
     /// <summary>Exports styled ANSI text; false returns the original, unrendered source.</summary>
     public string ToString(bool styled) => styled ? ToAnsi() : Source;
-    public override string ToString() => OutputFormat switch {
-        OutputFormat.Html => HtmlRenderer.Format(this),
-        OutputFormat.PlainText => TextRenderer.FormatText(this, ansi: false),
-        _ => ToAnsi()
-    };
-
-    /// <summary>The representation used by PowerShell formatting.</summary>
-    public OutputFormat OutputFormat { get; private init; } = OutputFormat.Native;
-    internal HighlightedDocument WithOutputFormat(OutputFormat format) => OutputFormat == format ? this : new(this, presented: IsPresented) { OutputFormat = format };
+    public override string ToString() => ToAnsi();
 }

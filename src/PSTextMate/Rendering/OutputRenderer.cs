@@ -40,12 +40,18 @@ public static class OutputRenderer {
 
     public static object Render(HighlightedDocument document, OutputFormat format, RendererOptions options = default) {
         ArgumentNullException.ThrowIfNull(document);
-        if (format is OutputFormat.Native or OutputFormat.PlainText or OutputFormat.Html)
-            return DocumentPresentation.Prepare(document, options).WithOutputFormat(format);
+        if (format is OutputFormat.Native or OutputFormat.PlainText or OutputFormat.Html) {
+            document = DocumentPresentation.Prepare(document, options);
+            return format switch {
+                OutputFormat.Html => document.ToHtml(),
+                OutputFormat.PlainText => document.ToPlainText(),
+                _ => document
+            };
+        }
         if (OutputAdapter.For(format) is not null)
             EnsureConsumer(format, AppDomain.CurrentDomain.GetAssemblies().Length);
         object result;
-        result = Get(format).Render(document.WithOutputFormat(OutputFormat.Native), options);
+        result = Get(format).Render(document, options);
         if (result is not ITextMateOutput)
             Documents.AddOrUpdate(result, DocumentPresentation.Prepare(document, options));
         return result;
@@ -79,7 +85,7 @@ public static class OutputRenderer {
         while (value is PSObject wrapper)
             value = wrapper.BaseObject;
         return TryGetDocument(value, out HighlightedDocument? document)
-            ? FormatDocument(document!)
+            ? TextRenderer.Format(document!)
             : value.ToString() ?? string.Empty;
     }
 
@@ -93,18 +99,10 @@ public static class OutputRenderer {
             value = wrapper.BaseObject;
         if (value is TextContent content)
             return TextRenderer.Format(content.Layout(availableWidth));
-        if (value is HighlightedDocument { OutputFormat: OutputFormat.Html } html)
-            return HtmlRenderer.Format(html);
         return TryGetDocument(value, out HighlightedDocument? document)
-            ? FormatDocument(LayoutForDisplay(document!, availableWidth).WithOutputFormat(document!.OutputFormat))
+            ? TextRenderer.Format(LayoutForDisplay(document!, availableWidth))
             : value.ToString() ?? string.Empty;
     }
-
-    private static string FormatDocument(HighlightedDocument document) => document.OutputFormat switch {
-        OutputFormat.Html => HtmlRenderer.Format(document),
-        OutputFormat.PlainText => TextRenderer.FormatText(document, ansi: false),
-        _ => TextRenderer.Format(document)
-    };
 
     internal static HighlightedDocument LayoutForDisplay(HighlightedDocument document, int availableWidth) {
         if (document.Content is not null)

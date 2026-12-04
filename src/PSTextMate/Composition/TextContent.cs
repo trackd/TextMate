@@ -115,8 +115,8 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
         OutputRenderer.Render(ToDocument(width), format, new RendererOptions(Width: width, ConstrainWidth: false));
     public object ToSpectre(int width = 80) => ConvertTo(OutputFormat.Spectre, width);
     public object ToFullscreen(int width = 80) => ConvertTo(OutputFormat.Fullscreen, width);
-    public string ToHtml(int width = 80) => ToDocument(width).ToHtml(width);
-    public string ToHtmlDocument(int width = 80) => ToDocument(width).ToHtmlDocument(width);
+    public string ToHtml(int width = 80) => HtmlRenderer.Format(Layout(width));
+    public string ToPlainText(int width = 80) => TextRenderer.FormatText(Layout(width), ansi: false);
     public void WriteTo(TextWriter writer, int width = 80, bool ansi = true) => Layout(width).WriteTo(writer, ansi);
 
     private sealed class DocumentContent(HighlightedDocument document) : TextContent {

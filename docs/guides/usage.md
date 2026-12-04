@@ -71,10 +71,10 @@ Captured output retains colors, links and supported inline images. The pager is 
 | `Native` (default) | `HighlightedDocument` | Display in PowerShell, inspect or convert later. |
 | `Spectre` | Native Spectre renderable | Embed in PwshSpectreConsole panels, tables and layouts. |
 | `Fullscreen` | Native XenoAtom visual | Embed in a Fullscreen application. |
-| `PlainText` | `HighlightedDocument` | Unstyled displayed content, without colors, links or image protocols. |
-| `Html` | `HighlightedDocument` | Export the displayed content as an escaped fragment. |
+| `PlainText` | String | Unstyled displayed content, without colors, links or image protocols. |
+| `Html` | String | Export the displayed content as a complete HTML page. |
 
-Native, PlainText and HTML need no UI module. For native output, TextMate uses an installed `PwshSpectreConsole` or `fullscreen` module. A source build can also bundle the corresponding UI runtime; see [building](../../CONTRIBUTING.md#building).
+Native, PlainText and HTML need no UI module. For Spectre and Fullscreen output, TextMate uses an installed `PwshSpectreConsole` or `fullscreen` module. A source build can also bundle the corresponding UI runtime; see [building](../../CONTRIBUTING.md#building).
 
 ```powershell
 Import-Module PwshSpectreConsole
@@ -82,10 +82,10 @@ Format-PowerShell 'Write-Output 42' -OutputFormat Spectre |
     Format-SpectrePanel -Header 'PowerShell'
 
 Format-Markdown ./README.md -OutputFormat Html |
-    Set-Content -LiteralPath ./readme-fragment.html -Encoding utf8
+    Set-Content -LiteralPath ./readme.html -Encoding utf8
 ```
 
-All formats share Markdown content, themes, links and line numbering. Native and PlainText reflow to the current terminal width; native output reflows within its container. `-Width` caps that width. HTML keeps source lines unwrapped unless a width is supplied.
+All formats share Markdown content, themes, links and line numbering. Native reflows when displayed; PlainText is exported at the selected width; native output reflows within its container. `-Width` caps that width. HTML keeps source lines unwrapped unless a width is supplied.
 
 See [embedding and the .NET API](embedding.md) for conversion methods and composition.
 

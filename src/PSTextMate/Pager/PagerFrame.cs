@@ -132,7 +132,7 @@ internal sealed partial class PagerFrame : IDisposable {
             }
             UpdateRow(state.Height - 1, _row.WrittenSpan);
         }
-        AppendGraphics(state, PagerTerminal.CanDraw(terminal));
+        AppendGraphics(state, PagerTerminal.CanDraw(terminal), terminal.Graphics.KittyUnicodePlaceholders);
         _invalidate = false;
         if (_frame.Length == 0)
             return;
