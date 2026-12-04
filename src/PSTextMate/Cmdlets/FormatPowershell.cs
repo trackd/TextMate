@@ -6,7 +6,7 @@ namespace PSTextMate.Commands;
 /// </summary>
 [Cmdlet(VerbsCommon.Format, "PowerShell")]
 [Alias("fps")]
-[OutputType(typeof(HighlightedDocument))]
+[OutputType(typeof(HighlightedDocument), typeof(string))]
 [OutputType("PSTextMate.Spectre.TextMateRenderable", "PSTextMate.XenoAtom.TextMateVisual")]
 public sealed class FormatPowerShellCmdlet : TextMateCmdletBase {
     protected override string FixedToken => "powershell";

@@ -395,7 +395,7 @@ Export-ModuleMember -Function ConvertTo-Sixel
         $result.OnImport.Count | Should -Be 0
         $result.AfterHighlight.Count | Should -Be 0
         $result.Source | Should -BeExactly 'Write-Output 1'
-        $result.Html | Should -Match '^<pre class="textmate"'
+        $result.Html | Should -Match '^<!doctype html>'
     }
 
     It 'Uses PowerShell Markdig without shipping parser or presentation DLLs' {

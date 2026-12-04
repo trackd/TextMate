@@ -100,7 +100,7 @@ HelpMessage: ''
 
 ### -OutputFormat
 
-Selects Native (default), PlainText, Spectre, Fullscreen, or Html. Native, PlainText and Html return a source-preserving HighlightedDocument. PowerShell formatting displays styled native text, unstyled text, or escaped HTML respectively. Spectre and Fullscreen return native framework objects. TextMate ships their lightweight adapters and automatically imports an installed PwshSpectreConsole or fullscreen module when explicitly requested. A build with -Renderer can bundle the optional UI runtime instead. Every format uses the same rich Markdown, styles, links, wrapping and line numbers at the same Width and theme. Alternate selects Markdown source highlighting for every format. The shared image decoder is optional and independent of OutputFormat.
+Selects Native (default), PlainText, Spectre, Fullscreen, or Html. Native returns a source-preserving HighlightedDocument rendered by PowerShell formatting. PlainText returns an unstyled string. Html returns a complete HTML page as one string. Spectre and Fullscreen return native framework objects. TextMate ships their lightweight adapters and automatically imports an installed PwshSpectreConsole or fullscreen module when explicitly requested. A build with -Renderer can bundle the optional UI runtime instead. Every format uses the same rich Markdown, styles, links, wrapping and line numbers at the same Width and theme. Alternate selects Markdown source highlighting for every format. The shared image decoder is optional and independent of OutputFormat.
 
 ```yaml
 Type: PSTextMate.Rendering.OutputFormat

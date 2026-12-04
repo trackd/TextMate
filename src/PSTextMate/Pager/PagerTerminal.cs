@@ -120,6 +120,7 @@ internal static class TerminalPager {
             terminal.Begin();
             while (!state.ExitRequested && !cancellationToken.IsCancellationRequested) {
                 state.KeepImagesWhole = PagerTerminal.CanDraw(terminal);
+                state.KittyUnicodePlaceholders = terminal.Graphics.KittyUnicodePlaceholders;
                 state.Resize(terminal.Width, terminal.Height);
                 state.RefreshSource();
                 if (rendered != state.Version) {
@@ -144,7 +145,7 @@ internal static class TerminalPager {
             try {
                 // Kitty images are a layer above the text: remove ours before leaving the alternate screen.
                 if (frame.HasKittyPlacements) {
-                    terminal.Write(VT.DeleteKittyPlacements);
+                    frame.ClearGraphics(terminal);
                     terminal.Flush();
                 }
             }

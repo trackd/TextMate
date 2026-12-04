@@ -6,7 +6,7 @@ namespace PSTextMate.Commands;
 /// </summary>
 [Cmdlet(VerbsCommon.Format, "Markdown")]
 [Alias("fmd")]
-[OutputType(typeof(HighlightedDocument))]
+[OutputType(typeof(HighlightedDocument), typeof(string))]
 [OutputType("PSTextMate.Spectre.TextMateRenderable", "PSTextMate.XenoAtom.TextMateVisual")]
 public sealed class FormatMarkdownCmdlet : TextMateCmdletBase {
     /// <summary>

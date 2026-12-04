@@ -6,18 +6,22 @@ namespace PSTextMate.Rendering;
 public static class HtmlRenderer {
     private static readonly SearchValues<char> Escapes = SearchValues.Create("&<>\"'");
 
-    public static string Format(HighlightedDocument document, bool fullDocument = false) {
-        using var writer = new StringWriter(CultureInfo.InvariantCulture);
-        Write(document, writer, fullDocument);
-        return writer.ToString();
+    public static string Format(HighlightedDocument document) {
+        var writer = TextBufferWriter.Rent();
+        try {
+            Write(document, writer);
+            return writer.ToString();
+        }
+        finally {
+            TextBufferWriter.Return(writer);
+        }
     }
 
-    public static void Write(HighlightedDocument document, TextWriter writer, bool fullDocument = false) {
+    public static void Write(HighlightedDocument document, TextWriter writer) {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(writer);
         document = DocumentPresentation.Prepare(document);
-        if (fullDocument)
-            writer.Write("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>TextMate</title></head><body>");
+        writer.Write("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>TextMate</title></head><body>");
         TextStyle defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
         writer.Write("<pre class=\"textmate\" style=\"white-space:pre;tab-size:4;font-family:monospace;font-variant-ligatures:none;font-variant-emoji:unicode;");
         Color(writer, "color:#", defaults.Foreground);
@@ -77,8 +81,7 @@ public static class HtmlRenderer {
             WriteCells(writer, document.Text.AsSpan(cursor, next - cursor));
         }
         writer.Write("</pre>");
-        if (fullDocument)
-            writer.Write("</body></html>");
+        writer.Write("</body></html>");
     }
 
     private static bool IsSafeLink(string? link) {

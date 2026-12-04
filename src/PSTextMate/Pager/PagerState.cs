@@ -15,6 +15,7 @@ internal sealed class PagerState(ITextRenderable view) {
     internal bool IsStreaming => _source is not null && !_source.IsComplete;
     internal bool Follow { get; private set; }
     internal bool KeepImagesWhole { get; set; }
+    internal bool KittyUnicodePlaceholders { get; set; }
     internal bool PlainText { get; init; }
     internal int ImageCount => _source?.ImageCount ?? Document?.Images.Length ?? 0;
     internal TextBounds GetImageBounds(int index) => _source?.GetImageBounds(index) ?? Document.GetImageBounds(index);
@@ -305,6 +306,9 @@ internal sealed class PagerState(ITextRenderable view) {
                 int before = Top;
                 for (int index = 0; index < ImageCount; index++) {
                     TextBounds bounds = GetImageBounds(index);
+                    if (KittyUnicodePlaceholders && ReadImage(index).Protocol == TerminalImageProtocol.Kitty
+                        && bounds.Width <= KittyPlaceholder.MaximumCells && bounds.Height <= KittyPlaceholder.MaximumCells)
+                        continue;
                     if (Top > bounds.Row && Top < bounds.Row + bounds.Height) {
                         Top = Math.Clamp(down ? bounds.Row + bounds.Height : bounds.Row, 0, last);
                     }

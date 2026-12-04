@@ -21,7 +21,7 @@ public sealed partial class HtmlOutputTests {
         Assert.Equal(text, WebUtility.HtmlDecode(Tags().Replace(html, string.Empty)));
     }
 
-    [GeneratedRegex("<[^>]*>")]
+    [GeneratedRegex("<head>.*?</head>|<[^>]*>")]
     private static partial Regex Tags();
     [Theory]
     [InlineData("")]
@@ -29,11 +29,9 @@ public sealed partial class HtmlOutputTests {
     [InlineData("<script>alert(\"&'🦊\")</script>\r\n\n")]
     public void Html_EscapesSourceAndPreservesVisibleText(string source) {
         HighlightedDocument document = SyntaxHighlighter.Highlight(source, "plaintext");
-        HighlightedDocument output = Assert.IsType<HighlightedDocument>(document.ConvertTo(OutputFormat.Html));
-        string html = output.ToString();
+        string html = Assert.IsType<string>(document.ConvertTo(OutputFormat.Html));
         Assert.DoesNotContain("<script>", html);
-        Assert.Equal(OutputRenderer.GetDocument(output).Text, WebUtility.HtmlDecode(Tags().Replace(html, string.Empty)));
-        Assert.Equal(source, OutputRenderer.GetDocument(output).Source);
+        Assert.Equal(document.ToDocument().Text, WebUtility.HtmlDecode(Tags().Replace(html, string.Empty)));
     }
 
     [Fact]
@@ -51,8 +49,8 @@ public sealed partial class HtmlOutputTests {
     public void Html_FullDocumentAndStreamingProduceIdenticalOutput() {
         HighlightedDocument document = SyntaxHighlighter.Highlight("42", "plaintext");
         using var writer = new StringWriter();
-        document.WriteHtml(writer, true);
-        Assert.Equal(document.ToHtmlDocument(), writer.ToString());
+        document.WriteHtml(writer);
+        Assert.Equal(document.ToHtml(), writer.ToString());
         Assert.StartsWith("<!doctype html>", writer.ToString());
         Assert.EndsWith("</body></html>", writer.ToString());
     }

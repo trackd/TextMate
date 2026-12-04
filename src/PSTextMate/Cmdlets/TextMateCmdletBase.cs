@@ -147,7 +147,7 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
                 _pageWarningWritten = true;
                 WriteWarning($"-Page shows the document in the built-in pager; -OutputFormat {OutputFormat} is ignored.");
             }
-            TextPager.Show(document.WithOutputFormat(OutputFormat), options, _cancellation.Token);
+            TextPager.Show(document, options, OutputFormat == OutputFormat.PlainText, _cancellation.Token);
         }
         else {
             WriteObject(OutputRenderer.Render(document, OutputFormat, options));
