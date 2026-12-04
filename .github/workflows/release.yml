@@ -1,0 +1,126 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      increment:
+        description: Version component to increment (Minor or Build)
+        type: string
+        default: Minor
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-textmate
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: pwsh -NoLogo -NoProfile -NonInteractive -File "{0}"
+
+jobs:
+  prepare:
+    name: Select release version
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select release version
+        id: version
+        env:
+          VERSION_INCREMENT: ${{ inputs.increment || 'Minor' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Import-PowerShellDataFile ./Module/TextMate.psd1
+          $moduleName = [IO.Path]::GetFileNameWithoutExtension($manifest.RootModule)
+          $baseVersion = [version]$manifest.ModuleVersion
+          $serviceIndex = Invoke-RestMethod https://pwsh.gallery/index.json
+          $packageBase = $serviceIndex.resources |
+              Where-Object { $_.'@type' -eq 'PackageBaseAddress/3.0.0' } |
+              Select-Object -First 1 -ExpandProperty '@id'
+          if (-not $packageBase) { throw 'pwsh.gallery did not advertise a NuGet package base address.' }
+          $versionsUrl = "$($packageBase.TrimEnd('/'))/$($moduleName.ToLowerInvariant())/index.json"
+          try {
+              $publishedVersions = (Invoke-RestMethod -Uri $versionsUrl -ErrorAction Stop).versions
+          }
+          catch {
+              # Only a missing package means first publication; outages must fail the job.
+              if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }
+              $publishedVersions = @()
+          }
+          $version = ./.github/Get-NextReleaseVersion.ps1 -Version $baseVersion -PublishedVersion $publishedVersions -Increment $env:VERSION_INCREMENT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Release version: $version"
+
+
+  validate:
+    name: Validate release
+    needs: prepare
+    uses: ./.github/workflows/validate.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  publish:
+    name: Publish module and release package
+    needs: [prepare, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: textmate-release-package
+          path: artifacts/release
+      - name: Commit version and publish tested package
+        env:
+          MODULE_VERSION: ${{ needs.prepare.outputs.version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:PSGALLERY_API_KEY) { throw 'Set the PSGALLERY_API_KEY repository secret before releasing.' }
+          Import-Module Microsoft.PowerShell.PSResourceGet -MinimumVersion 1.1.0
+          $version = [version]$env:MODULE_VERSION
+          $tag = "v$version"
+          $packages = @(Get-ChildItem ./artifacts/release -Filter *.nupkg -File)
+          if ($packages.Count -ne 1 -or $packages[0].Name -ine "TextMate.$version.nupkg") {
+              throw "Expected exactly one TextMate.$version.nupkg release package."
+          }
+          $archive = [IO.Compression.ZipFile]::OpenRead($packages[0].FullName)
+          try {
+              $specs = @($archive.Entries | Where-Object FullName -Like '*.nuspec')
+              if ($specs.Count -ne 1) { throw 'Expected one package specification.' }
+              $reader = [IO.StreamReader]::new($specs[0].Open())
+              try { [xml]$spec = $reader.ReadToEnd() } finally { $reader.Dispose() }
+              if ($spec.package.metadata.id -ine 'TextMate' -or $spec.package.metadata.version -ne "$version") {
+                  throw 'Package identity does not match the selected release.'
+              }
+          }
+          finally { $archive.Dispose() }
+          $existing = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$tag" | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'Could not check existing release tags.' }
+          if (@($existing | Where-Object ref -EQ "refs/tags/$tag").Count) { throw "Tag $tag already exists." }
+          ./.github/Set-ModuleVersion.ps1 -Version $version
+          git config user.name trackd
+          git config user.email '17672644+trackd@users.noreply.github.com'
+          git add -- Module/TextMate.psd1 src/PSTextMate/PSTextMate.csproj
+          git commit -m "Release $tag"
+          if ($LASTEXITCODE) { throw 'Could not commit release version.' }
+          $commit = git rev-parse HEAD
+          # A concurrent main update must fail before publication; never force push.
+          git push origin "HEAD:refs/heads/$env:DEFAULT_BRANCH"
+          if ($LASTEXITCODE) { throw 'Default branch changed during validation; rerun the release.' }
+          Publish-PSResource -NupkgPath $packages[0].FullName -Repository PSGallery -ApiKey $env:PSGALLERY_API_KEY
+          gh release create $tag --target $commit --generate-notes $packages[0].FullName
+          if ($LASTEXITCODE) { throw "Gallery publication succeeded, but GitHub release $tag failed. Recover it using commit $commit and the retained package." }

@@ -4,13 +4,19 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Release version to stamp before building and testing
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 # A newer push to the same branch or pull request supersedes a running validation.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: validate-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -40,6 +46,11 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Prepare build tools
         run: ./.github/Initialize-Build.ps1
+      - name: Set release version
+        if: inputs.version != ''
+        env:
+          MODULE_VERSION: ${{ inputs.version }}
+        run: ./.github/Set-ModuleVersion.ps1 -Version $env:MODULE_VERSION
       - name: Build and test
         env:
           TEXTMATE_RENDERERS: ${{ matrix.renderers }}
@@ -50,6 +61,20 @@ jobs:
           else {
               ./build.ps1 -Task BuildAndTest
           }
+      - name: Package tested module
+        if: inputs.version != '' && matrix.os == 'ubuntu-latest' && matrix.renderers == 'Text'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module Microsoft.PowerShell.PSResourceGet -MinimumVersion 1.1.0
+          New-Item ./artifacts -ItemType Directory -Force | Out-Null
+          Compress-PSResource -Path ./output -DestinationPath ./artifacts
+      - name: Retain release package
+        if: inputs.version != '' && matrix.os == 'ubuntu-latest' && matrix.renderers == 'Text'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: textmate-release-package
+          path: artifacts/*.nupkg
+          if-no-files-found: error
       - name: Upload module and test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

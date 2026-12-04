@@ -49,6 +49,12 @@ For a pull request, add relevant regression tests and update command help or gui
 
 Keep content and layout decisions in core so the adapters produce the same text, styles and links. Adapters translate the shared presentation into framework objects; they do not parse Markdown or own the pager.
 
+## Releases
+
+Run the **Release** GitHub Actions workflow on the default branch for a minor release, or **Release bugfix (+1 build)** for a patch release. For example, `0.3.7` becomes `0.4.0` or `0.3.8`, respectively. Version selection starts from the highest stable version in the manifest or gallery.
+
+Both workflows stamp the manifest and assembly version, run the full build/test matrix, and package the default module without bundled UI runtimes. After validation, they commit the version, publish the tested package to PSGallery, and attach that same package to a GitHub release. Configure the `PSGALLERY_API_KEY` repository secret first; branch protection must allow the release version commit. A concurrent default-branch update stops publication rather than forcing a push.
+
 ## Dependencies
 
 The managed highlighting engine uses [Tint](https://github.com/sebastienros/tint), [GregsEx](https://github.com/sebastienros/gregsex), and Tint's grammars and themes. Markdown uses the signed Markdig assembly supplied by PowerShell. Image conversion can use the optional [Sixel module](https://github.com/trackd/Sixel); TextMate ships no image codecs.
