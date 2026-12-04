@@ -5,10 +5,35 @@ BeforeAll {
 }
 
 Describe 'Output format presentation parity' -Tag 'Adapter' {
+    It 'Keeps Native PlainText and Html as documents until formatting' {
+        foreach ($format in @('Native', 'PlainText', 'Html')) {
+            $document = 'Write-Output 42' | Format-PowerShell -OutputFormat $format
+            $document | Should -BeOfType ([PSTextMate.Documents.HighlightedDocument])
+            $document.OutputFormat.ToString() | Should -BeExactly $format
+            $document.Source | Should -BeExactly 'Write-Output 42'
+            $document.ToString($false) | Should -BeExactly $document.Source
+            $document.PSObject.TypeNames | Should -Not -Contain 'PSTextMate.NativeOutput'
+        }
+        $plain = 'Write-Output 42' | Format-PowerShell -OutputFormat PlainText
+        $plain.ToString() | Should -BeExactly 'Write-Output 42'
+        ($plain | Out-String) | Should -Not -Match ([regex]::Escape("`e"))
+    }
+
+    It 'Converts documents at the requested rendered width' {
+        $document = 'abcdefghijklmnopqrstuvwxyz' | Format-TextMate -Language plaintext
+        $expected = $document.ConvertTo('Native', 7).Text
+        $document.ToSpectre(7).Document.Text | Should -BeExactly $expected
+        $document.ToFullscreen(7).Document.Text | Should -BeExactly $expected
+        [System.Net.WebUtility]::HtmlDecode(($document.ToHtml(7) -replace '<[^>]*>', '')) | Should -BeExactly $expected
+        $document.ToHtmlDocument(7) | Should -Match '^<!doctype html>'
+    }
+
     It 'Exports shared Markdown as escaped HTML without changing its presentation' {
         $source = "# Heading`n`n**bold** and [safe](https://example.com) and [unsafe](javascript:alert).`n`n``<script>``"
         $document = $source | Format-Markdown -Width 40
-        $html = $document.ConvertTo('Html')
+        $output = $document.ConvertTo('Html')
+        $output | Should -BeOfType ([PSTextMate.Documents.HighlightedDocument])
+        $html = $output.ToString()
         $html | Should -BeOfType ([string])
         $html | Should -Match 'font-weight:bold'
         $html | Should -Match 'href="https://example.com"'
@@ -16,7 +41,7 @@ Describe 'Output format presentation parity' -Tag 'Adapter' {
         $html | Should -Not -Match '<script>'
         $plain = [System.Net.WebUtility]::HtmlDecode(($html -replace '<[^>]*>', ''))
         $plain | Should -BeExactly $document.Text
-        ($source | Format-Markdown -Width 40 -OutputFormat Html) | Should -BeExactly $html
+        ($source | Format-Markdown -Width 40 -OutputFormat Html).ToString() | Should -BeExactly $html
     }
 
     It 'Converts the built-in object to both native output types' {
@@ -29,7 +54,7 @@ Describe 'Output format presentation parity' -Tag 'Adapter' {
         $content = $document.AsContent().Panel('Code')
         $content.ToSpectre(40).Document.Text | Should -BeExactly $content.ToDocument(40).Text
         $content.ToFullscreen(40).Document.Text | Should -BeExactly $content.ToDocument(40).Text
-        $content.ToHtml($true, 40) | Should -BeExactly $content.ToDocument(40).ToHtml($true)
+        $content.ToHtmlDocument(40) | Should -BeExactly $content.ToDocument(40).ToHtmlDocument(40)
         $expected = $document | Out-String -Width 120
         foreach ($format in @('Spectre', 'Fullscreen')) {
             ($document.ConvertTo($format) | Out-String -Width 120) | Should -BeExactly $expected
@@ -50,7 +75,7 @@ Describe 'Output format presentation parity' -Tag 'Adapter' {
                 Export-ModuleMember -Function ConvertTo-Sixel
             } | Import-Module -Global
             Import-Module $moduleFile
-            $results = foreach ($format in @('Text', 'Spectre', 'Fullscreen')) {
+            $results = foreach ($format in @('Native', 'Spectre', 'Fullscreen')) {
                 $value = '![red](red.bmp)' | Format-Markdown -OutputFormat $format -Width 40
                 [pscustomobject]@{
                     Type = $value.GetType().FullName
@@ -96,7 +121,7 @@ Describe 'Output format presentation parity' -Tag 'Adapter' {
             Import-Module $moduleFile
             "# Heading`n`n**bold**" | Format-Markdown -Width 40 -OutputFormat $format -ErrorAction Stop | Out-Page
         }
-        $expected = & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile, 'Text'
+        $expected = & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile, 'Native'
         $LASTEXITCODE | Should -Be 0
         foreach ($format in @('Spectre', 'Fullscreen')) {
             $actual = & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile, $format

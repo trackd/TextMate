@@ -7,7 +7,8 @@ namespace PSTextMate.Commands;
 /// </summary>
 [Cmdlet(VerbsCommon.Format, "TextMate", DefaultParameterSetName = "Default")]
 [Alias("Show-TextMate", "ftm")]
-[OutputType(typeof(HighlightedDocument), typeof(string))]
+[OutputType(typeof(HighlightedDocument))]
+[OutputType("PSTextMate.Spectre.TextMateRenderable", "PSTextMate.XenoAtom.TextMateVisual")]
 public sealed class FormatTextMateCmdlet : TextMateCmdletBase {
     /// <summary>
     /// TextMate language ID for syntax highlighting (e.g., 'powershell', 'csharp', 'python').

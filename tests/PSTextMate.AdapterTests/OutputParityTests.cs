@@ -32,7 +32,7 @@ public sealed class OutputParityTests {
         string language = sample is "markdown" or "unicode" ? "markdown" : "powershell";
         var options = new RendererOptions(Alternate: alternate, Width: width);
         HighlightedDocument lexical = SyntaxHighlighter.Highlight(source, language, theme, lineNumbers: numbers);
-        HighlightedDocument renderedText = Assert.IsType<HighlightedDocument>(OutputRenderer.Render(lexical, OutputFormat.Text, options));
+        HighlightedDocument renderedText = Assert.IsType<HighlightedDocument>(OutputRenderer.Render(lexical, OutputFormat.Native, options));
 
         object spectre = new Spectre.SpectreRenderer().Render(lexical, options);
         XenoParagraph xeno = Assert.IsType<XenoAtom.TextMateVisual>(new XenoAtom.XenoAtomRenderer().Render(lexical, options)).Paragraph;

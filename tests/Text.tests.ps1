@@ -327,7 +327,7 @@ Export-ModuleMember -Function ConvertTo-Sixel
             Import-Module $moduleFile
             "# Heading`n`n**bold**" | Format-Markdown -Width 40 -OutputFormat $format -Page -ErrorAction Stop
         }
-        $expected = & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile, 'Text'
+        $expected = & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile, 'Native'
         $LASTEXITCODE | Should -Be 0
         foreach ($format in @('Spectre', 'Fullscreen')) {
             $actual = & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile, $format

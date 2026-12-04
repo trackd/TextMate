@@ -12,7 +12,7 @@ internal static class OptionalOutputModule {
     private static readonly ConditionalWeakTable<Runspace, Probes> Runspaces = new();
 
     internal static void Ensure(OutputFormat format, int assemblyCount) {
-        if (NativeOutput.For(format) is not { } native)
+        if (OutputAdapter.For(format) is not { } native)
             return;
         Runspace? runspace = Runspace.DefaultRunspace;
         if (runspace is null)
@@ -34,7 +34,7 @@ internal static class OptionalOutputModule {
         }
     }
 
-    private static void EnsureCore(OutputFormat format, NativeOutput native, PowerShell pipeline, Collection<PSObject> modules) {
+    private static void EnsureCore(OutputFormat format, OutputAdapter native, PowerShell pipeline, Collection<PSObject> modules) {
         (string framework, string module) = (native.Framework, native.Module);
         try {
             if (modules.Count == 0) {

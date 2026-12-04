@@ -21,14 +21,12 @@ public static class OutputRenderer {
     /// <summary>Gets the shared presentation retained by any TextMate output format.</summary>
     public static HighlightedDocument GetDocument(object value) {
         ArgumentNullException.ThrowIfNull(value);
-        while (value.GetType().FullName == "System.Management.Automation.PSObject")
-            value = UnwrapPowerShell(value);
+        while (value is PSObject wrapper)
+            value = wrapper.BaseObject;
         return TryGetDocument(value, out HighlightedDocument? document) ? document!
             : throw new ArgumentException("The value is not a TextMate output object.", nameof(value));
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static object UnwrapPowerShell(object value) => ((PSObject)value).BaseObject;
     private static readonly ConcurrentDictionary<OutputFormat, Lazy<IOutputRenderer>> Renderers = new();
     private static readonly ConcurrentDictionary<OutputFormat, Assembly> Frameworks = new();
     private static readonly ConditionalWeakTable<object, HighlightedDocument> Documents = [];
@@ -42,28 +40,14 @@ public static class OutputRenderer {
 
     public static object Render(HighlightedDocument document, OutputFormat format, RendererOptions options = default) {
         ArgumentNullException.ThrowIfNull(document);
-        if (format == OutputFormat.Text)
-            return DocumentPresentation.Prepare(document, options);
-        if (NativeOutput.For(format) is not null) {
-            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-            foreach (Assembly assembly in assemblies) {
-                if (assembly.FullName?.StartsWith("System.Management.Automation,", StringComparison.Ordinal) == true) {
-                    EnsureConsumer(format, assemblies.Length);
-                    break;
-                }
-            }
-        }
+        if (format is OutputFormat.Native or OutputFormat.PlainText or OutputFormat.Html)
+            return DocumentPresentation.Prepare(document, options).WithOutputFormat(format);
+        if (OutputAdapter.For(format) is not null)
+            EnsureConsumer(format, AppDomain.CurrentDomain.GetAssemblies().Length);
         object result;
-        if (format == OutputFormat.Html) {
-            document = DocumentPresentation.Prepare(document, options);
-            result = HtmlRenderer.Format(document);
-            Documents.AddOrUpdate(result, document);
-        }
-        else {
-            result = Get(format).Render(document, options);
-            if (result is not ITextMateOutput)
-                Documents.AddOrUpdate(result, DocumentPresentation.Prepare(document, options));
-        }
+        result = Get(format).Render(document, options);
+        if (result is not ITextMateOutput)
+            Documents.AddOrUpdate(result, DocumentPresentation.Prepare(document, options));
         return result;
     }
 
@@ -95,7 +79,7 @@ public static class OutputRenderer {
         while (value is PSObject wrapper)
             value = wrapper.BaseObject;
         return TryGetDocument(value, out HighlightedDocument? document)
-            ? TextRenderer.Format(document!)
+            ? FormatDocument(document!)
             : value.ToString() ?? string.Empty;
     }
 
@@ -110,9 +94,15 @@ public static class OutputRenderer {
         if (value is TextContent content)
             return TextRenderer.Format(content.Layout(availableWidth));
         return TryGetDocument(value, out HighlightedDocument? document)
-            ? TextRenderer.Format(LayoutForDisplay(document!, availableWidth))
+            ? FormatDocument(LayoutForDisplay(document!, availableWidth).WithOutputFormat(document!.OutputFormat))
             : value.ToString() ?? string.Empty;
     }
+
+    private static string FormatDocument(HighlightedDocument document) => document.OutputFormat switch {
+        OutputFormat.Html => HtmlRenderer.Format(document),
+        OutputFormat.PlainText => TextRenderer.FormatText(document, ansi: false),
+        _ => TextRenderer.Format(document)
+    };
 
     internal static HighlightedDocument LayoutForDisplay(HighlightedDocument document, int availableWidth) {
         if (document.Content is not null)
@@ -131,7 +121,7 @@ public static class OutputRenderer {
     }
 
     internal static IOutputRenderer Get(OutputFormat format) {
-        if (NativeOutput.For(format) is null)
+        if (OutputAdapter.For(format) is null)
             throw new ArgumentOutOfRangeException(nameof(format));
         Lazy<IOutputRenderer> renderer = Renderers.GetOrAdd(format, static key => new Lazy<IOutputRenderer>(() => Load(key)));
         try {
@@ -145,7 +135,7 @@ public static class OutputRenderer {
     }
 
     private static IOutputRenderer Load(OutputFormat format) {
-        NativeOutput native = NativeOutput.For(format)!;
+        OutputAdapter native = OutputAdapter.For(format)!;
         string name = native.Adapter;
         string directory = Path.Combine(Path.GetDirectoryName(typeof(OutputRenderer).Assembly.Location)!, "renderers", native.Backend);
         string path = Path.Combine(directory, name + ".dll");
@@ -158,7 +148,7 @@ public static class OutputRenderer {
         }
         if (!File.Exists(path)) {
             throw new InvalidOperationException(
-            $"The optional {format} renderer is not installed. Expected '{path}'. Use Text output or install the renderer.");
+            $"The optional {format} renderer is not installed. Expected '{path}'. Use Native output or install the renderer.");
         }
 
         Frameworks.TryGetValue(format, out Assembly? preferred);

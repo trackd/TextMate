@@ -26,7 +26,7 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
     public string Theme { get; set; } = "DarkPlus";
 
     [Parameter]
-    public OutputFormat OutputFormat { get; set; } = OutputFormat.Text;
+    public OutputFormat OutputFormat { get; set; } = OutputFormat.Native;
 
     [Parameter]
     public SwitchParameter LineNumbers { get; set; }
@@ -147,18 +147,10 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
                 _pageWarningWritten = true;
                 WriteWarning($"-Page shows the document in the built-in pager; -OutputFormat {OutputFormat} is ignored.");
             }
-            TextPager.Show(document, options, _cancellation.Token);
+            TextPager.Show(document.WithOutputFormat(OutputFormat), options, _cancellation.Token);
         }
         else {
-            object result = OutputRenderer.Render(document, OutputFormat, options);
-            if (OutputFormat is OutputFormat.Text or OutputFormat.Html) {
-                WriteObject(result);
-            }
-            else {
-                var native = PSObject.AsPSObject(result);
-                native.TypeNames.Insert(0, "PSTextMate.NativeOutput");
-                WriteObject(native);
-            }
+            WriteObject(OutputRenderer.Render(document, OutputFormat, options));
         }
     }
 

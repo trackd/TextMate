@@ -1,30 +1,10 @@
 <Configuration>
   <ViewDefinitions>
     <View>
-      <Name>TextMateContent</Name>
+      <Name>TextMateOutput</Name>
       <ViewSelectedBy>
         <TypeName>PSTextMate.Composition.TextContent</TypeName>
-      </ViewSelectedBy>
-      <CustomControl>
-        <CustomEntries>
-          <CustomEntry>
-            <CustomItem>
-              <ExpressionBinding>
-                <ScriptBlock>
-                  $availableWidth = 80
-                  try { $availableWidth = [Math]::Max(1, $Host.UI.RawUI.WindowSize.Width) } catch { }
-                  [PSTextMate.Rendering.OutputRenderer]::Format($_, $availableWidth)
-                </ScriptBlock>
-              </ExpressionBinding>
-            </CustomItem>
-          </CustomEntry>
-        </CustomEntries>
-      </CustomControl>
-    </View>
-    <View>
-      <Name>NativeHighlightedOutput</Name>
-      <ViewSelectedBy>
-        <TypeName>PSTextMate.NativeOutput</TypeName>
+        <TypeName>PSTextMate.Documents.HighlightedDocument</TypeName>
         <TypeName>PSTextMate.Spectre.TextMateRenderable</TypeName>
         <TypeName>PSTextMate.XenoAtom.TextMateVisual</TypeName>
       </ViewSelectedBy>
@@ -48,64 +28,42 @@
       <Name>TextMateGrammar</Name>
       <ViewSelectedBy>
         <TypeName>PSTextMate.Highlighting.Language</TypeName>
-        </ViewSelectedBy>
-        <TableControl>
-          <TableHeaders>
-            <TableColumnHeader>
-              <Label>Id</Label>
-              <Width>20</Width>
-            </TableColumnHeader>
-            <TableColumnHeader>
-              <Label>Extensions</Label>
-              <Width>45</Width>
-            </TableColumnHeader>
-            <TableColumnHeader>
-              <Label>Aliases</Label>
-              <Width>45</Width>
-            </TableColumnHeader>
-          </TableHeaders>
-          <TableRowEntries>
-            <TableRowEntry>
-              <TableColumnItems>
-                <TableColumnItem>
-                  <PropertyName>Id</PropertyName>
-                </TableColumnItem>
-                <TableColumnItem>
-                  <ScriptBlock>
+      </ViewSelectedBy>
+      <TableControl>
+        <TableHeaders>
+          <TableColumnHeader>
+            <Label>Id</Label>
+            <Width>20</Width>
+          </TableColumnHeader>
+          <TableColumnHeader>
+            <Label>Extensions</Label>
+            <Width>45</Width>
+          </TableColumnHeader>
+          <TableColumnHeader>
+            <Label>Aliases</Label>
+            <Width>45</Width>
+          </TableColumnHeader>
+        </TableHeaders>
+        <TableRowEntries>
+          <TableRowEntry>
+            <TableColumnItems>
+              <TableColumnItem>
+                <PropertyName>Id</PropertyName>
+              </TableColumnItem>
+              <TableColumnItem>
+                <ScriptBlock>
                     $_.Extensions -join ', '
                   </ScriptBlock>
-                </TableColumnItem>
-                <TableColumnItem>
-                  <ScriptBlock>
+              </TableColumnItem>
+              <TableColumnItem>
+                <ScriptBlock>
                     $_.Aliases -join ', '
                   </ScriptBlock>
-                </TableColumnItem>
-              </TableColumnItems>
-            </TableRowEntry>
-          </TableRowEntries>
-        </TableControl>
+              </TableColumnItem>
+            </TableColumnItems>
+          </TableRowEntry>
+        </TableRowEntries>
+      </TableControl>
     </View>
-    <View>
-      <Name>HighlightedDocument</Name>
-      <ViewSelectedBy>
-        <TypeName>PSTextMate.Documents.HighlightedDocument</TypeName>
-      </ViewSelectedBy>
-      <CustomControl>
-        <CustomEntries>
-          <CustomEntry>
-            <CustomItem>
-              <ExpressionBinding>
-                <ScriptBlock>
-                  $availableWidth = 80
-                  try { $availableWidth = [Math]::Max(1, $Host.UI.RawUI.WindowSize.Width) } catch { }
-                  [PSTextMate.Rendering.OutputRenderer]::Format($_, $availableWidth)
-                </ScriptBlock>
-              </ExpressionBinding>
-            </CustomItem>
-          </CustomEntry>
-        </CustomEntries>
-      </CustomControl>
-    </View>
-
   </ViewDefinitions>
 </Configuration>

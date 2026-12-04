@@ -303,10 +303,14 @@ public sealed class RenderingPerformanceTests {
         Assert.Equal(expected, TerminalCells.Fit(text, columns));
 
     [Fact]
-    public void Sanitization_ReturnsSafeTextByIdentityAndReplacesOnlyControlCharacters() {
+    public void Sanitization_StreamsSafeTextAndReplacesOnlyControlCharacters() {
         const string safe = "hello\tworld\r\n🦊";
-        Assert.Same(safe, TerminalText.MakeSafe(safe));
-        Assert.Equal("hello␛world␇�\n🦊", TerminalText.MakeSafe("hello\u001bworld\a\u0085\n🦊"));
+        using var writer = new StringWriter();
+        TerminalText.WriteSafe(writer, safe);
+        Assert.Equal(safe, writer.ToString());
+        writer.GetStringBuilder().Clear();
+        TerminalText.WriteSafe(writer, "hello\u001bworld\a\u0085\n🦊");
+        Assert.Equal("hello␛world␇�\n🦊", writer.ToString());
     }
 
     [Fact]

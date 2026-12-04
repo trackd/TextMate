@@ -14,7 +14,7 @@ Describe 'Get-TextMateGrammar' {
         $file = Join-Path $TestDrive 'config.kdl'
         $source = 'node enabled=true title="sample"'
         Set-Content -LiteralPath $file -Value $source -NoNewline
-        $rendered = Format-TextMate $file -OutputFormat Text -ErrorAction Stop
+        $rendered = Format-TextMate $file -OutputFormat Native -ErrorAction Stop
         $document = [PSTextMate.Rendering.OutputRenderer]::GetDocument($rendered)
         $document.Language | Should -Be 'kdl'
         $document.Source | Should -BeExactly $source

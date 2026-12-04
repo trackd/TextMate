@@ -267,7 +267,7 @@ internal sealed partial class PagerFrame : IDisposable {
                     next = Math.Min(next, imageStart);
                 }
                 TextStyle effective = matches ? style with { Foreground = 0, Background = hitIndex == state.SelectedHit ? 0xffe08a : 0xffa500, Hyperlink = null } : style;
-                TextOutput.Write(output, document.Text.AsSpan(cursor, next - cursor), effective);
+                TextOutput.Write(output, document.Text.AsSpan(cursor, next - cursor), effective, ansi: !state.PlainText);
                 cursor = next;
             }
         }

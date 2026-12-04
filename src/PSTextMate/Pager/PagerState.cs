@@ -15,6 +15,7 @@ internal sealed class PagerState(ITextRenderable view) {
     internal bool IsStreaming => _source is not null && !_source.IsComplete;
     internal bool Follow { get; private set; }
     internal bool KeepImagesWhole { get; set; }
+    internal bool PlainText { get; init; }
     internal int ImageCount => _source?.ImageCount ?? Document?.Images.Length ?? 0;
     internal TextBounds GetImageBounds(int index) => _source?.GetImageBounds(index) ?? Document.GetImageBounds(index);
     internal TerminalImage ReadImage(int index) => _source?.ReadImage(index) ?? Document.Images.Span[index].Image;

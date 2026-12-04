@@ -23,6 +23,8 @@ internal sealed class PagerTerminal(TerminalGraphics graphics = default, bool ca
     private bool _begun;
     private bool _cursorVisible = true;
     private ConsoleModeLease? _modes;
+    private Stream? _output;
+    private Encoding? _encoding;
     public int Width => Console.WindowWidth;
     public int Height => Console.WindowHeight;
 
@@ -32,6 +34,8 @@ internal sealed class PagerTerminal(TerminalGraphics graphics = default, bool ca
             _cursorVisible = Console.CursorVisible;
         _modes = ConsoleModeLease.Enter();
         _begun = true;
+        _encoding = Console.OutputEncoding;
+        _output = Console.OpenStandardOutput();
         Console.TreatControlCAsInput = captureControlC;
         VT.EnterPager(Console.Out);
         Flush();
@@ -51,6 +55,8 @@ internal sealed class PagerTerminal(TerminalGraphics graphics = default, bool ca
             finally {
                 _modes?.Dispose();
                 _modes = null;
+                _output?.Dispose();
+                _output = null;
                 _begun = false;
             }
         }
@@ -64,7 +70,30 @@ internal sealed class PagerTerminal(TerminalGraphics graphics = default, bool ca
         return true;
     }
 
-    public void Write(ReadOnlySpan<char> text) => Console.Out.Write(text);
+    public void Write(ReadOnlySpan<char> text) {
+        if (_output is null || _encoding is null) {
+            Console.Out.Write(text);
+            return;
+        }
+        // StreamWriter fragments Kitty APCs into character-buffer writes. On Windows a concurrent
+        // console-size query can insert ConPTY cursor resynchronization between those fragments.
+        // Encode the complete frame first and send it through the console stream in one write.
+        lock (Console.Out) {
+            Console.Out.Flush();
+            WriteFrame(_output, _encoding, text);
+        }
+    }
+
+    internal static void WriteFrame(Stream output, Encoding encoding, ReadOnlySpan<char> text) {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(encoding.GetMaxByteCount(text.Length));
+        try {
+            int written = encoding.GetBytes(text, buffer);
+            output.Write(buffer.AsSpan(0, written));
+        }
+        finally {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
     public void Flush() => Console.Out.Flush();
     public void Idle() => Thread.Sleep(25);
 }

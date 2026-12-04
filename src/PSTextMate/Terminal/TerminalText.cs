@@ -19,17 +19,6 @@ internal static class TerminalText {
     internal static char Visible(char value) => value < ' ' ? (char)('\u2400' + value)
         : value == '\u007f' ? '\u2421' : '\ufffd';
 
-    internal static string MakeSafe(string text) => !HasControls(text) ? text : string.Create(text.Length, text, static (destination, source) => {
-        source.AsSpan().CopyTo(destination);
-        int offset = 0;
-        int index;
-        while ((index = destination[offset..].IndexOfAny(Controls)) >= 0) {
-            offset += index;
-            destination[offset] = Visible(destination[offset]);
-            offset++;
-        }
-    });
-
     private static SearchValues<char> CreateControls() {
         Span<char> characters = stackalloc char[64];
         int count = 0;
