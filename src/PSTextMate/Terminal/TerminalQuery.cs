@@ -34,15 +34,9 @@ internal sealed class ConsoleQueryTransport : ITerminalQueryTransport {
 /// </summary>
 internal static class TerminalQuery {
     internal const int TimeoutMilliseconds = 1500;
-    internal const uint KittyQueryId = 31;
 
     /// <summary>Kitty graphics query, XTVERSION, cell size, window pixels, window cells, then DA1.</summary>
-    internal const string Probe = "\u001b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\u001b\\"
-        + "\u001b_Ga=q,i=32,e=p,x=1,y=1,w=1,h=1,C=1,U=1\u001b\\"
-        + "\u001b_Ga=q,i=33,e=p,P=1,Q=1,H=1,V=1\u001b\\"
-        + "\u001b_Ga=q,i=34,e=T,f=100,t=d,o=z,s=1,v=1,U=1\u001b\\"
-        + "\u001b_Ga=q,i=35,e=a\u001b\\\u001b_Ga=q,i=36,e=f\u001b\\\u001b_Ga=q,i=37,e=c\u001b\\"
-        + "\u001b[>q\u001b[16t\u001b[14t\u001b[18t\u001b[c";
+    internal const string Probe = KittyFeatureProbe.Query + "\u001b[16t\u001b[14t\u001b[18t\u001b[c";
 
     /// <summary>The replies, ending with DA1; empty when the terminal did not answer in time or input was lost.</summary>
     internal static string Read(ITerminalQueryTransport transport) {
@@ -99,49 +93,14 @@ internal static class TerminalQuery {
     }
 
     internal static Result Parse(ReadOnlySpan<char> response) {
-        bool? kitty = null, sixel = null, good = null;
-        KittyFeatures features = KittyFeatures.None, known = KittyFeatures.None;
-        bool animation = false, frames = false, placeholders = false;
+        bool? sixel = null, good = null;
+        KittyCapabilities kitty = default;
         string? identity = null;
         int cellWidth = 0, cellHeight = 0, pixelWidth = 0, pixelHeight = 0, columns = 0, rows = 0;
         foreach (Range range in response.Split('\u001b')) {
             ReadOnlySpan<char> segment = response[range];
             if (segment.StartsWith("_G", StringComparison.Ordinal)) {
-                int separator = segment.IndexOf(';');
-                if (separator <= 2)
-                    continue;
-                ReadOnlySpan<char> controls = segment[2..separator];
-                if (!ValidControls(controls) || !uint.TryParse(Value(controls, 'i'), out uint id))
-                    continue;
-                bool ok = segment[(separator + 1)..].SequenceEqual("OK");
-                if (id == KittyQueryId) {
-                    kitty = ok;
-                    continue;
-                }
-                if (!ok)
-                    continue;
-                ReadOnlySpan<char> action = Value(controls, 'e');
-                if (id == 32 && action.SequenceEqual("p")) {
-                    placeholders |= Value(controls, 'U').SequenceEqual("1");
-                    Assess(KittyFeatures.UnicodePlaceholders, Value(controls, 'U').SequenceEqual("1"));
-                    Assess(KittyFeatures.CursorMovementPolicy, Value(controls, 'C').SequenceEqual("1"));
-                    Assess(KittyFeatures.SourceRectangle, Value(controls, 'x').SequenceEqual("1") && Value(controls, 'y').SequenceEqual("1")
-                        && Value(controls, 'w').SequenceEqual("1") && Value(controls, 'h').SequenceEqual("1"));
-                }
-                else if (id == 33 && action.SequenceEqual("p")) {
-                    Assess(KittyFeatures.RelativePlacements, Value(controls, 'P').SequenceEqual("1") && Value(controls, 'Q').SequenceEqual("1")
-                        && Value(controls, 'H').SequenceEqual("1") && Value(controls, 'V').SequenceEqual("1"));
-                }
-                else if (id == 34 && action.SequenceEqual("T")) {
-                    placeholders |= Value(controls, 'U').SequenceEqual("1");
-                    if ((features & KittyFeatures.UnicodePlaceholders) == 0)
-                        Assess(KittyFeatures.UnicodePlaceholders, Value(controls, 'U').SequenceEqual("1"));
-                    Assess(KittyFeatures.Png, Value(controls, 'f').SequenceEqual("100"));
-                    Assess(KittyFeatures.Deflate, Value(controls, 'o').SequenceEqual("z"));
-                }
-                else if (id == 35 && action.SequenceEqual("a")) animation = true;
-                else if (id == 36 && action.SequenceEqual("f")) frames = true;
-                else if (id == 37 && action.SequenceEqual("c")) Assess(KittyFeatures.FrameComposition, true);
+                KittyFeatureProbe.Read(segment, ref kitty);
             }
             else if (segment.StartsWith("[?", StringComparison.Ordinal) && segment.EndsWith('c')) {
                 sixel = good = false;
@@ -170,17 +129,10 @@ internal static class TerminalQuery {
         if (cellWidth <= 0 && columns > 0 && rows > 0 && pixelWidth >= columns && pixelHeight >= rows)
             (cellWidth, cellHeight) = (pixelWidth / columns, pixelHeight / rows);
         // The kitty reply is only conclusive once the fence arrived; a missing reply then means no support.
-        if (kitty is null && sixel is not null)
-            kitty = false;
-        if (animation && frames) Assess(KittyFeatures.Animation, true);
-        if (placeholders) Assess(KittyFeatures.UnicodePlaceholders, true);
-        return new(kitty, sixel, good, identity, cellWidth, cellHeight) { Features = features, KnownFeatures = known };
-
-        void Assess(KittyFeatures feature, bool supported) {
-            known |= feature;
-            if (supported) features |= feature;
-            else features &= ~feature;
-        }
+        bool? transmission = kitty.Transmission ?? (sixel is not null ? false : null);
+        return new(transmission, sixel, good, identity, cellWidth, cellHeight) {
+            Features = kitty.Supported, KnownFeatures = kitty.Known
+        };
     }
 
     // CSI report ; height ; width t
@@ -194,26 +146,5 @@ internal static class TerminalQuery {
             && int.TryParse(parts[..separator], NumberStyles.None, CultureInfo.InvariantCulture, out height)
             && int.TryParse(parts[(separator + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out width)
             && height > 0 && width > 0;
-    }
-
-    private static ReadOnlySpan<char> Value(ReadOnlySpan<char> controls, char key) {
-        foreach (Range range in controls.Split(',')) {
-            ReadOnlySpan<char> entry = controls[range];
-            if (entry.Length >= 3 && entry[0] == key && entry[1] == '=')
-                return entry[2..];
-        }
-        return default;
-    }
-
-    private static bool ValidControls(ReadOnlySpan<char> controls) {
-        ulong seen = 0;
-        foreach (Range range in controls.Split(',')) {
-            ReadOnlySpan<char> entry = controls[range];
-            if (entry.Length < 3 || entry[1] != '=' || !char.IsAsciiLetter(entry[0])) return false;
-            ulong bit = 1UL << (entry[0] - 'A');
-            if ((seen & bit) != 0) return false;
-            seen |= bit;
-        }
-        return true;
     }
 }

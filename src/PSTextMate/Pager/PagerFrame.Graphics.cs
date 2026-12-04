@@ -57,8 +57,7 @@ internal sealed partial class PagerFrame {
             if (last <= first)
                 continue;
             TerminalImage image = state.ReadImage(index);
-            bool usePlaceholders = placeholders && image.Protocol == TerminalImageProtocol.Kitty
-                && image.Width <= KittyPlaceholder.MaximumCells && image.Height <= KittyPlaceholder.MaximumCells;
+            bool usePlaceholders = placeholders && image.CanUseKittyPlaceholders;
             if (usePlaceholders) {
                 if (!_kitty.TryGetValue(index, out KittyPlacement placement)) {
                     uint id = ++_nextImageId;

@@ -306,8 +306,7 @@ internal sealed class PagerState(ITextRenderable view) {
                 int before = Top;
                 for (int index = 0; index < ImageCount; index++) {
                     TextBounds bounds = GetImageBounds(index);
-                    if (KittyUnicodePlaceholders && ReadImage(index).Protocol == TerminalImageProtocol.Kitty
-                        && bounds.Width <= KittyPlaceholder.MaximumCells && bounds.Height <= KittyPlaceholder.MaximumCells)
+                    if (KittyUnicodePlaceholders && ReadImage(index).CanUseKittyPlaceholders)
                         continue;
                     if (Top > bounds.Row && Top < bounds.Row + bounds.Height) {
                         Top = Math.Clamp(down ? bounds.Row + bounds.Height : bounds.Row, 0, last);
