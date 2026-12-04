@@ -8,7 +8,7 @@ internal static class OptionalOutputModule {
     private sealed class Probes {
         internal readonly Dictionary<OutputFormat, Probe> Formats = [];
     }
-    private readonly record struct Probe(int AssemblyCount, Assembly? Framework);
+    private readonly record struct Probe(int AssemblyCount, Assembly? Framework, PSModuleInfo Module);
     private static readonly ConditionalWeakTable<Runspace, Probes> Runspaces = new();
 
     internal static void Ensure(OutputFormat format, int assemblyCount) {
@@ -19,21 +19,23 @@ internal static class OptionalOutputModule {
             return;
         Probes probes = Runspaces.GetValue(runspace, static _ => new());
         lock (probes) {
-            // A working adapter already selected its runtime. Rediscover only after the managed assembly set
-            // changes (for example a consumer is imported), or when a previous renderer load failed.
-            if (probes.Formats.TryGetValue(format, out Probe previous) && previous.AssemblyCount == assemblyCount
+            using var pipeline = PowerShell.Create(RunspaceMode.CurrentRunspace);
+            pipeline.AddCommand("Microsoft.PowerShell.Core\\Get-Module").AddParameter("Name", native.Module);
+            Collection<PSObject> modules = pipeline.Invoke();
+            // Module switches can reuse assemblies, so the assembly count alone cannot identify the consumer.
+            PSModuleInfo? module = modules.Count == 1 ? modules[0].BaseObject as PSModuleInfo : null;
+            if (module is not null && probes.Formats.TryGetValue(format, out Probe previous)
+                && ReferenceEquals(previous.Module, module) && previous.AssemblyCount == assemblyCount
                 && ReferenceEquals(previous.Framework, OutputRenderer.PreferredFramework(format)) && OutputRenderer.IsRendererReady(format))
                 return;
-            EnsureCore(format, native);
-            probes.Formats[format] = new(AppDomain.CurrentDomain.GetAssemblies().Length, OutputRenderer.PreferredFramework(format));
+            EnsureCore(format, native, pipeline, modules);
+            if (module is not null)
+                probes.Formats[format] = new(AppDomain.CurrentDomain.GetAssemblies().Length, OutputRenderer.PreferredFramework(format), module);
         }
     }
 
-    private static void EnsureCore(OutputFormat format, NativeOutput native) {
+    private static void EnsureCore(OutputFormat format, NativeOutput native, PowerShell pipeline, Collection<PSObject> modules) {
         (string framework, string module) = (native.Framework, native.Module);
-        using var pipeline = PowerShell.Create(RunspaceMode.CurrentRunspace);
-        pipeline.AddCommand("Microsoft.PowerShell.Core\\Get-Module").AddParameter("Name", module);
-        Collection<PSObject> modules = pipeline.Invoke();
         try {
             if (modules.Count == 0) {
                 pipeline.Commands.Clear();
