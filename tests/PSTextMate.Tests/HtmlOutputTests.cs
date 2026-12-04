@@ -17,6 +17,7 @@ public sealed partial class HtmlOutputTests {
     public void Html_ConstrainsUnicodeClustersToTerminalCellWidths(string text, int cells) {
         string html = SyntaxHighlighter.Highlight(text, "plaintext").ToHtml();
         Assert.Contains($"display:inline-block;width:{cells}ch;", html);
+        Assert.Contains("font-variant-emoji:unicode;", html);
         Assert.Equal(text, WebUtility.HtmlDecode(Tags().Replace(html, string.Empty)));
     }
 
