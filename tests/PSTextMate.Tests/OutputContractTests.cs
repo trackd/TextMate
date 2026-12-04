@@ -45,6 +45,7 @@ public sealed class OutputContractTests {
         Assert.Equal(document.Source, output.Source);
         Assert.Equal(document.ToHtml(7), output.ToString());
         Assert.Equal(output.ToString(), OutputRenderer.Format(output));
+        Assert.Equal(output.ToString(), OutputRenderer.Format(output, 1));
         Assert.Contains("abcdefg\n", output.Text);
         Assert.StartsWith("<!doctype html>", document.ToHtmlDocument(7));
         Assert.Throws<ArgumentOutOfRangeException>(() => document.ToHtml(0));

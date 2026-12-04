@@ -27,7 +27,8 @@ For code that inspects or renders documents directly:
 | `Images`, `GetImageBounds(index)` | Retained terminal images and their cell footprints. |
 | `WriteTo(writer, ansi)` | Write text and styling to a `TextWriter`. |
 | `ToAnsi()` | Create an ANSI string using the portable text presentation. |
-| `ToString()` / `ToAnsi()` | Export styled ANSI text. |
+| `ToString()` | Export the selected representation: ANSI for Native, unstyled text for PlainText, or an HTML fragment for Html. |
+| `ToAnsi()` | Export styled ANSI text. |
 | `Source` / `ToString($false)` | Return the original source. |
 
 Presentation normalizes line endings, expands tabs to four-column stops and preserves grapheme boundaries during wrapping. Source control characters display as visible glyphs rather than executing terminal commands. Captured ANSI output can be converted separately with `VT.Parse(text)`.
