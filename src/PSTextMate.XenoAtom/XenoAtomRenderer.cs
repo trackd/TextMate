@@ -14,7 +14,6 @@ public sealed class XenoAtomRenderer : IOutputRenderer {
 
     internal static Paragraph BuildParagraph(HighlightedDocument document) {
         ReadOnlySpan<StyledRange> ranges = document.Ranges.Span;
-        var runs = new StyledRun[ranges.Length];
         List<HyperlinkRun>? hyperlinks = null;
         string text = document.Text;
         int[]? lineShifts = null;
@@ -30,16 +29,33 @@ public sealed class XenoAtomRenderer : IOutputRenderer {
             }
             text = builder.ToString();
         }
-        int lineIndex = 0;
+        var defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
+        Style defaultStyle = Style.None.WithForeground(ToColor(defaults.Foreground)).WithBackground(ToColor(defaults.Background));
+        // Include uncovered text and number gutters without allocating an intermediate run collection.
+        int runCount = ranges.Length, cursor = 0, lineIndex = 0;
+        foreach (StyledRange range in ranges) {
+            while (lineIndex + 1 < document.LineCount && range.Start >= document.Lines.Span[lineIndex + 1].Start)
+                lineIndex++;
+            int start = range.Start + (lineShifts?[lineIndex] ?? 0);
+            if (start > cursor)
+                runCount++;
+            cursor = start + range.Length;
+        }
+        if (cursor < text.Length)
+            runCount++;
+        var runs = new StyledRun[runCount];
+        int runIndex = 0;
+        cursor = 0;
+        lineIndex = 0;
         for (int i = 0; i < ranges.Length; i++) {
             StyledRange range = ranges[i];
             while (lineIndex + 1 < document.LineCount && range.Start >= document.Lines.Span[lineIndex + 1].Start)
                 lineIndex++;
-            Style style = Style.None;
-            if (range.Style.Foreground >= 0)
-                style = style.WithForeground(ToColor(range.Style.Foreground));
-            if (range.Style.Background >= 0)
-                style = style.WithBackground(ToColor(range.Style.Background));
+            int start = range.Start + (lineShifts?[lineIndex] ?? 0);
+            if (start > cursor)
+                runs[runIndex++] = new(cursor, start - cursor, defaultStyle);
+            var resolved = range.Style.ResolveDefaults(defaults);
+            Style style = Style.None.WithForeground(ToColor(resolved.Foreground)).WithBackground(ToColor(resolved.Background));
             TextStyle decoration = TextStyle.None;
             if ((range.Style.Decoration & TextDecoration.Bold) != 0)
                 decoration |= TextStyle.Bold;
@@ -57,12 +73,15 @@ public sealed class XenoAtomRenderer : IOutputRenderer {
                 decoration |= TextStyle.Underline;
             if ((range.Style.Decoration & TextDecoration.Strikethrough) != 0)
                 decoration |= TextStyle.Strikethrough;
-            runs[i] = new(range.Start + (lineShifts?[lineIndex] ?? 0), range.Length, style.WithTextStyle(decoration));
+            runs[runIndex++] = new(start, range.Length, style.WithTextStyle(decoration));
+            cursor = start + range.Length;
             if (!string.IsNullOrEmpty(range.Style.Hyperlink)) {
                 hyperlinks ??= [];
                 hyperlinks.Add(new(range.Start + (lineShifts?[lineIndex] ?? 0), range.Length, range.Style.Hyperlink));
             }
         }
+        if (cursor < text.Length)
+            runs[runIndex] = new(cursor, text.Length - cursor, defaultStyle);
         // XenoAtom treats Wrap=false as a single-line control, including when Text contains LF.
         // The core already lays out the document; the wrapped native path preserves those lines.
         return new Paragraph(text) { Runs = runs, Hyperlinks = hyperlinks?.ToArray() ?? [], Wrap = true };

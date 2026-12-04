@@ -4,6 +4,19 @@ namespace PSTextMate.Tests;
 
 public sealed class TerminalOutputTests {
     [Fact]
+    public void Terminal_ResolvesThemeDefaultsWithoutReplacingExplicitColors() {
+        HighlightedDocument document = VT.Parse("plain\u001b[38;5;196;48;2;1;2;3mexplicit\u001b[m");
+        TextStyle defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
+        HighlightedDocument rendered = VT.Parse(document.ToAnsi());
+        Assert.Equal(document.Text, rendered.Text);
+        Assert.Equal(defaults.Foreground, rendered.Ranges.Span[0].Style.Foreground);
+        Assert.Equal(defaults.Background, rendered.Ranges.Span[0].Style.Background);
+        StyledRange explicitRange = Assert.Single(rendered.Ranges.ToArray().Where(range => rendered.Text.AsSpan(range.Start, range.Length).SequenceEqual("explicit")));
+        Assert.Equal(TextColor.FromPalette(196), explicitRange.Style.ForegroundColor);
+        Assert.Equal(0x010203, explicitRange.Style.Background);
+    }
+
+    [Fact]
     public void Parse_StylesAndResetsCapturedTextWithoutExecutingCursorOrOscCommands() {
         string input = "\u001b[2J\u001b]0;unwanted title\a\u001b[1;38;2;12;34;56;48;5;196mred\u001b[22;39;49mplain";
         HighlightedDocument result = VT.Parse(input);

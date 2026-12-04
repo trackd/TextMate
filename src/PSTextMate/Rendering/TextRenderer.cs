@@ -23,32 +23,37 @@ public static partial class TextRenderer {
         int firstLine = Math.Clamp(startLine, 0, lines.Length);
         int lastLine = firstLine + Math.Min(Math.Max(0, count), lines.Length - firstLine);
         bool drawImages = graphics && ansi && !document.Images.IsEmpty;
+        TextStyle defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
         for (int lineIndex = firstLine; lineIndex < lastLine; lineIndex++) {
             HighlightedLine line = lines[lineIndex];
             if (document.ShowLineNumbers) {
+                if (ansi)
+                    VT.WriteStyle(writer, defaults);
                 LineNumberGutter.Write(writer, document.GetLineNumber(lineIndex), document.LineNumberTotal);
+                if (ansi)
+                    writer.Write(VT.Reset);
             }
             int cursor = line.Start;
             for (int index = line.FirstRange; index < line.FirstRange + line.RangeCount; index++) {
                 StyledRange range = ranges[index];
                 if (range.Start > cursor) {
                     if (drawImages)
-                        WriteImageCells(document, writer, lineIndex, cursor, range.Start - cursor, TextStyle.Plain, firstLine, lastLine);
+                        WriteImageCells(document, writer, lineIndex, cursor, range.Start - cursor, defaults, firstLine, lastLine);
                     else
-                        TerminalText.WriteSafe(writer, document.Text.AsSpan(cursor, range.Start - cursor));
+                        TextOutput.Write(writer, document.Text.AsSpan(cursor, range.Start - cursor), defaults, ansi);
                 }
                 if (drawImages)
-                    WriteImageCells(document, writer, lineIndex, range.Start, range.Length, range.Style, firstLine, lastLine);
+                    WriteImageCells(document, writer, lineIndex, range.Start, range.Length, range.Style.ResolveDefaults(defaults), firstLine, lastLine);
                 else
-                    TextOutput.Write(writer, document.Text.AsSpan(range.Start, range.Length), range.Style, ansi);
+                    TextOutput.Write(writer, document.Text.AsSpan(range.Start, range.Length), range.Style.ResolveDefaults(defaults), ansi);
                 cursor = range.Start + range.Length;
             }
             int end = line.Start + line.Length;
             if (cursor < end) {
                 if (drawImages)
-                    WriteImageCells(document, writer, lineIndex, cursor, end - cursor, TextStyle.Plain, firstLine, lastLine);
+                    WriteImageCells(document, writer, lineIndex, cursor, end - cursor, defaults, firstLine, lastLine);
                 else
-                    TerminalText.WriteSafe(writer, document.Text.AsSpan(cursor, end - cursor));
+                    TextOutput.Write(writer, document.Text.AsSpan(cursor, end - cursor), defaults, ansi);
             }
             int next = lineIndex + 1 < lines.Length ? lines[lineIndex + 1].Start : document.Text.Length;
             writer.Write(document.Text.AsSpan(end, next - end));

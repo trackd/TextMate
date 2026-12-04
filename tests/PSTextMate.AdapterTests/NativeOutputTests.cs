@@ -41,10 +41,10 @@ public sealed class NativeOutputTests {
         HighlightedDocument presented = DocumentPresentation.Prepare(document);
         Paragraph output = Assert.IsType<XenoAtom.TextMateVisual>(new XenoAtom.XenoAtomRenderer().Render(document, default)).Paragraph;
         Assert.Equal(presented.Text, output.Text);
-        Assert.Equal(presented.Ranges.Length, output.Runs.Length);
-        for (int index = 0; index < output.Runs.Length; index++) {
-            Assert.Equal(presented.Ranges.Span[index].Start, output.Runs[index].Start);
-            Assert.Equal(presented.Ranges.Span[index].Length, output.Runs[index].Length);
+        Assert.Equal(presented.Text.Length, output.Runs.Sum(run => run.Length));
+        foreach (StyledRange range in presented.Ranges.Span) {
+            var run = Assert.Single(output.Runs.Where(run => run.Start == range.Start));
+            Assert.Equal(range.Length, run.Length);
         }
     }
 
@@ -57,8 +57,12 @@ public sealed class NativeOutputTests {
         Assert.Equal("1 │ Write-Output 'first'\n2 │ $a = 2\n3 │ ", output.Text);
         Assert.Equal(source, document.Source);
         int secondLine = presented.Lines.Span[1].FirstRange;
-        Assert.Equal(presented.Ranges.Span[0].Start + 4, output.Runs[0].Start);
-        Assert.Equal(presented.Ranges.Span[secondLine].Start + 8, output.Runs[secondLine].Start);
+        int firstStart = presented.Ranges.Span[0].Start + 4;
+        int secondStart = presented.Ranges.Span[secondLine].Start + 8;
+        Assert.Equal(presented.Ranges.Span[0].Length, Assert.Single(output.Runs.Where(run => run.Start == firstStart)).Length);
+        Assert.Equal(presented.Ranges.Span[secondLine].Length, Assert.Single(output.Runs.Where(run => run.Start == secondStart)).Length);
+        Assert.NotNull(output.Text);
+        Assert.Equal(output.Text.Length, output.Runs.Sum(run => run.Length));
     }
 
 }
