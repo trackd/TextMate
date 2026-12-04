@@ -10,7 +10,9 @@ public sealed class TerminalTextTests {
     [InlineData("a\u009bb", "a�b")]
     public void SourceControls_AreVisibleInPresentationAndLowLevelWrites(string source, string expected) {
         HighlightedDocument document = SyntaxHighlighter.Highlight(source, "plaintext");
-        Assert.Equal(expected, document.ToAnsi());
+        string ansi = document.ToAnsi();
+        Assert.Equal(expected, VT.Parse(ansi).Text);
+        Assert.DoesNotContain("\u001b[?25l", ansi, StringComparison.Ordinal);
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
         document.WriteTo(writer, ansi: false);
         Assert.Equal(expected, writer.ToString());

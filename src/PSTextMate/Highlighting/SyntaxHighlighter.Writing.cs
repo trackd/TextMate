@@ -29,6 +29,8 @@ public static partial class SyntaxHighlighter {
         }
         HighlightingSnapshot catalog = HighlightingExtensions.Snapshot;
         ResolvedTheme resolved = GetResolvedTheme(theme, catalog);
+        TextStyle defaults = new(resolved.Colors[resolved.Theme.Defaults.ForegroundId],
+            resolved.Colors[resolved.Theme.Defaults.BackgroundId], TextDecoration.None);
         int total = lineNumbers ? CountSourceLines(source) : 1;
         bool plain = language.Equals("plaintext", StringComparison.OrdinalIgnoreCase) || language.Equals("text", StringComparison.OrdinalIgnoreCase);
         TokenizerSlot? slot = null;
@@ -48,10 +50,16 @@ public static partial class SyntaxHighlighter {
                 if (length < 0)
                     length = source.Length - start;
                 ReadOnlySpan<char> line = source.Slice(start, length);
-                if (lineNumbers)
+                if (lineNumbers) {
+                    if (ansi)
+                        VT.WriteStyle(writer, defaults);
                     LineNumberGutter.Write(writer, number++, total);
+                    if (ansi)
+                        writer.Write(VT.Reset);
+                }
                 if (session is null) {
-                    TerminalText.WriteSafe(writer, line);
+                    if (!line.IsEmpty)
+                        TextOutput.Write(writer, line, defaults, ansi);
                 }
                 else {
                     ReadOnlySpan<EncodedToken> tokens = session.Tokenizer.TokenizeLineEncoded(line, state, out state);
@@ -66,12 +74,12 @@ public static partial class SyntaxHighlighter {
                             continue;
                         TextStyle style = ResolveStyle(tokens[index].Metadata, resolved);
                         if (hasRun && (style != runStyle || cursor != tokenStart)) {
-                            TextOutput.Write(writer, line[runStart..cursor], runStyle, ansi);
+                            TextOutput.Write(writer, line[runStart..cursor], runStyle.ResolveDefaults(defaults), ansi);
                             hasRun = false;
                         }
                         if (!hasRun) {
                             if (tokenStart > cursor)
-                                TerminalText.WriteSafe(writer, line[cursor..tokenStart]);
+                                TextOutput.Write(writer, line[cursor..tokenStart], defaults, ansi);
                             runStart = tokenStart;
                             runStyle = style;
                             hasRun = true;
@@ -79,9 +87,9 @@ public static partial class SyntaxHighlighter {
                         cursor = tokenEnd;
                     }
                     if (hasRun)
-                        TextOutput.Write(writer, line[runStart..cursor], runStyle, ansi);
+                        TextOutput.Write(writer, line[runStart..cursor], runStyle.ResolveDefaults(defaults), ansi);
                     if (cursor < length)
-                        TerminalText.WriteSafe(writer, line[cursor..]);
+                        TextOutput.Write(writer, line[cursor..], defaults, ansi);
                 }
                 int end = start + length;
                 if (end == source.Length)

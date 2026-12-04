@@ -15,6 +15,46 @@ using Style = XenoAtom.Terminal.UI.Style;
 namespace PSTextMate.AdapterTests;
 
 public sealed class NativeCompositionTests {
+    [Theory]
+    [InlineData(ThemeName.DarkPlus, 0xD4D4D4, 0x1E1E1E)]
+    [InlineData(ThemeName.LightPlus, 0x000000, 0xFFFFFF)]
+    public void NativeAdapters_ApplySelectedThemeToUncoveredText(ThemeName theme, int foreground, int background) {
+        HighlightedDocument document = SyntaxHighlighter.Highlight("uncovered", "plaintext", theme);
+        Assert.Empty(document.Ranges.ToArray());
+        var console = new TestConsole();
+        var options = new RenderOptions(console.Profile.Capabilities, new Size(80, 24));
+        var spectre = (IRenderable)new Spectre.SpectreRenderer().Render(document, default);
+        Segment segment = Assert.Single(spectre.Render(options, 80));
+        Assert.Equal(new global::Spectre.Console.Color((byte)(foreground >> 16), (byte)(foreground >> 8), (byte)foreground), segment.Style.Foreground);
+        Assert.Equal(new global::Spectre.Console.Color((byte)(background >> 16), (byte)(background >> 8), (byte)background), segment.Style.Background);
+        var visual = (TextMateVisual)new XenoAtomRenderer().Render(document, default);
+        StyledRun run = Assert.Single(visual.Paragraph.Runs);
+        Assert.Equal((0, document.Text.Length), (run.Start, run.Length));
+        Assert.True(run.Style.TryGetBackground(out var actual));
+        Assert.Equal(global::XenoAtom.Terminal.UI.Color.Rgb((byte)(background >> 16), (byte)(background >> 8), (byte)background), actual);
+    }
+
+    [Fact]
+    public void NativeAdapters_ResolveThemeDefaultsAndPreserveExplicitBackgrounds() {
+        HighlightedDocument document = VT.Parse("plain\u001b[38;5;196;48;2;1;2;3mexplicit\u001b[m");
+        var console = new TestConsole();
+        var options = new RenderOptions(console.Profile.Capabilities, new Size(80, 24));
+        var spectre = (IRenderable)new Spectre.SpectreRenderer().Render(document, default);
+        Segment plain = Assert.Single(spectre.Render(options, 80).Where(segment => segment.Text == "plain"));
+        Segment explicitSegment = Assert.Single(spectre.Render(options, 80).Where(segment => segment.Text == "explicit"));
+        Assert.Equal(new global::Spectre.Console.Color(0xd4, 0xd4, 0xd4), plain.Style.Foreground);
+        Assert.Equal(new global::Spectre.Console.Color(0x1e, 0x1e, 0x1e), plain.Style.Background);
+        Assert.Equal(new global::Spectre.Console.Color(1, 2, 3), explicitSegment.Style.Background);
+        Assert.Equal(global::Spectre.Console.Color.FromInt32(196), explicitSegment.Style.Foreground);
+        var visual = (TextMateVisual)new XenoAtomRenderer().Render(document, default);
+        StyledRun first = visual.Paragraph.Runs[0];
+        Assert.True(first.Style.TryGetBackground(out var background));
+        Assert.Equal(global::XenoAtom.Terminal.UI.Color.Rgb(0x1e, 0x1e, 0x1e), background);
+        StyledRun last = visual.Paragraph.Runs[^1];
+        Assert.True(last.Style.TryGetBackground(out background));
+        Assert.Equal(global::XenoAtom.Terminal.UI.Color.Rgb(1, 2, 3), background);
+    }
+
     [Fact]
     public void SharedPanels_ComposeAndReflowInsideBothNativeFrameworks() {
         TextContent content = TextContent.Text("Some words that must wrap inside the shared panel.", new TextStyle(TextColor.Cyan))

@@ -5,6 +5,21 @@ using Xunit;
 namespace PSTextMate.Tests;
 
 public sealed partial class HtmlOutputTests {
+    [Theory]
+    [InlineData("漢", 2)]
+    [InlineData("🦊", 2)]
+    [InlineData("👍🏽", 2)]
+    [InlineData("é", 1)]
+    [InlineData("⬜", 2)]
+    [InlineData("👩‍💻", 2)]
+    [InlineData("🇸🇪", 2)]
+    [InlineData("1️⃣", 2)]
+    public void Html_ConstrainsUnicodeClustersToTerminalCellWidths(string text, int cells) {
+        string html = SyntaxHighlighter.Highlight(text, "plaintext").ToHtml();
+        Assert.Contains($"display:inline-block;width:{cells}ch;", html);
+        Assert.Equal(text, WebUtility.HtmlDecode(Tags().Replace(html, string.Empty)));
+    }
+
     [GeneratedRegex("<[^>]*>")]
     private static partial Regex Tags();
     [Theory]

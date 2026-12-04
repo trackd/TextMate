@@ -123,9 +123,15 @@ public sealed class OutputParityTests {
     private sealed record Snapshot(string Text, NeutralStyle[] Styles);
 
     private static Snapshot Model(HighlightedDocument document) {
-        NeutralStyle[] styles = [.. Enumerable.Repeat(Plain, document.Text.Length)];
-        foreach (StyledRange range in document.Ranges.Span)
-            Array.Fill(styles, range.Style, range.Start, range.Length);
+        NeutralStyle defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
+        NeutralStyle[] styles = [.. Enumerable.Repeat(defaults, document.Text.Length)];
+        foreach (StyledRange range in document.Ranges.Span) {
+            NeutralStyle style = range.Style with {
+                Foreground = range.Style.Foreground < 0 ? defaults.Foreground : range.Style.Foreground,
+                Background = range.Style.Background < 0 ? defaults.Background : range.Style.Background
+            };
+            Array.Fill(styles, style, range.Start, range.Length);
+        }
         var text = new StringBuilder();
         var outputStyles = new List<NeutralStyle>();
         int digits = document.LineNumberTotal.ToString(CultureInfo.InvariantCulture).Length;
@@ -135,7 +141,7 @@ public sealed class OutputParityTests {
                 int number = document.GetLineNumber(index);
                 string gutter = (number == 0 ? string.Empty : number.ToString(CultureInfo.InvariantCulture)).PadLeft(digits) + " │ ";
                 text.Append(gutter);
-                outputStyles.AddRange(Enumerable.Repeat(Plain, gutter.Length));
+                outputStyles.AddRange(Enumerable.Repeat(defaults, gutter.Length));
             }
             int end = index + 1 < document.LineCount ? document.Lines.Span[index + 1].Start : document.Text.Length;
             for (int offset = line.Start; offset < end; offset++) {

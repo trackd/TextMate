@@ -19,7 +19,7 @@ public static class HtmlRenderer {
         if (fullDocument)
             writer.Write("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>TextMate</title></head><body>");
         TextStyle defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
-        writer.Write("<pre class=\"textmate\" style=\"white-space:pre;tab-size:4;font-family:monospace;");
+        writer.Write("<pre class=\"textmate\" style=\"white-space:pre;tab-size:4;font-family:monospace;font-variant-ligatures:none;");
         Color(writer, "color:#", defaults.Foreground);
         Color(writer, "background-color:#", defaults.Background);
         // A first literal newline immediately after <pre> is discarded by HTML parsers.
@@ -32,7 +32,7 @@ public static class HtmlRenderer {
             }
             int cursor = line.Start;
             foreach (StyledRange range in ranges.Slice(line.FirstRange, line.RangeCount)) {
-                Escape(writer, document.Text.AsSpan(cursor, range.Start - cursor));
+                WriteCells(writer, document.Text.AsSpan(cursor, range.Start - cursor));
                 TextStyle style = range.Style;
                 if ((style.Decoration & TextDecoration.Invert) != 0) {
                     style = style with {
@@ -67,14 +67,14 @@ public static class HtmlRenderer {
                     writer.Write(';');
                 }
                 writer.Write("\">");
-                Escape(writer, document.Text.AsSpan(range.Start, range.Length));
+                WriteCells(writer, document.Text.AsSpan(range.Start, range.Length));
                 writer.Write("</span>");
                 if (link)
                     writer.Write("</a>");
                 cursor = range.Start + range.Length;
             }
             int next = ++lineIndex < document.LineCount ? document.Lines.Span[lineIndex].Start : document.Text.Length;
-            Escape(writer, document.Text.AsSpan(cursor, next - cursor));
+            WriteCells(writer, document.Text.AsSpan(cursor, next - cursor));
         }
         writer.Write("</pre>");
         if (fullDocument)
@@ -116,5 +116,35 @@ public static class HtmlRenderer {
             text = text[(index + 1)..];
         }
         writer.Write(text);
+    }
+
+    // Browser fallback fonts need not advance by the terminal width of an emoji/CJK/combining cluster.
+    // Keep ordinary monospace text batched, and reserve exact cells only for those clusters.
+    private static void WriteCells(TextWriter writer, ReadOnlySpan<char> text) {
+        Span<char> widthBuffer = stackalloc char[11];
+        while (!text.IsEmpty) {
+            int nonAscii = text.IndexOfAnyInRange('\u0080', '\uffff');
+            if (nonAscii < 0) {
+                Escape(writer, text);
+                return;
+            }
+            int prefix = Math.Max(0, nonAscii - 1);
+            Escape(writer, text[..prefix]);
+            text = text[prefix..];
+            int length = TerminalCells.NextClusterLength(text);
+            ReadOnlySpan<char> cluster = text[..length];
+            int width = TerminalCells.Measure(cluster);
+            bool fixedCells = length > 1 || width != 1;
+            if (fixedCells) {
+                writer.Write("<span style=\"display:inline-block;width:");
+                width.TryFormat(widthBuffer, out int written, provider: CultureInfo.InvariantCulture);
+                writer.Write(widthBuffer[..written]);
+                writer.Write("ch;vertical-align:top;\">");
+            }
+            Escape(writer, cluster);
+            if (fixedCells)
+                writer.Write("</span>");
+            text = text[length..];
+        }
     }
 }

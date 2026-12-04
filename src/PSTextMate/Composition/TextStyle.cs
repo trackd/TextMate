@@ -27,4 +27,9 @@ public readonly record struct TextStyle(int Foreground, int Background, TextDeco
         }
         return this with { Hyperlink = uri };
     }
+
+    internal TextStyle ResolveDefaults(TextStyle defaults) => this with {
+        Foreground = Foreground < 0 ? defaults.Foreground : Foreground,
+        Background = Background < 0 ? defaults.Background : Background
+    };
 }

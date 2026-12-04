@@ -83,13 +83,15 @@ public sealed class TextMateRenderable : IRenderable, ITextMateOutput {
     }
 
     private IEnumerable<Segment> BuildSegments(HighlightedDocument document, int maxWidth) {
+        NeutralStyle defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
+        Style defaultStyle = GetStyle(defaults);
         for (int index = 0; index < document.LineCount; index++) {
             HighlightedLine line = document.Lines.Span[index];
             int available = Math.Max(0, maxWidth);
             if (document.ShowLineNumbers) {
                 string gutter = LineNumberGutter.Format(document.GetLineNumber(index), document.LineNumberTotal);
                 int fit = TerminalCells.Fit(gutter, available);
-                yield return new Segment(gutter[..fit]);
+                yield return new Segment(gutter[..fit], defaultStyle);
                 available -= TerminalCells.Measure(gutter.AsSpan(0, fit));
             }
             int end = line.Start + TerminalCells.Fit(document.Text.AsSpan(line.Start, line.Length), available);
@@ -97,15 +99,15 @@ public sealed class TextMateRenderable : IRenderable, ITextMateOutput {
             for (int offset = line.FirstRange; offset < line.FirstRange + line.RangeCount && cursor < end; offset++) {
                 StyledRange range = document.Ranges.Span[offset];
                 if (range.Start > cursor)
-                    yield return new Segment(document.Text[cursor..Math.Min(end, range.Start)]);
+                    yield return new Segment(document.Text[cursor..Math.Min(end, range.Start)], defaultStyle);
                 if (range.Start >= end)
                     break;
                 int length = Math.Min(range.Length, end - range.Start);
-                yield return new Segment(document.Text.Substring(range.Start, length), GetStyle(range.Style));
+                yield return new Segment(document.Text.Substring(range.Start, length), GetStyle(range.Style.ResolveDefaults(defaults)));
                 cursor = range.Start + length;
             }
             if (cursor < end)
-                yield return new Segment(document.Text[cursor..end]);
+                yield return new Segment(document.Text[cursor..end], defaultStyle);
             if (index + 1 < document.LineCount)
                 yield return Segment.LineBreak;
         }
