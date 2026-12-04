@@ -128,9 +128,14 @@ Describe 'Rendering regressions' {
         $null = New-Item -Path $unrelated -ItemType Directory
         Get-ChildItem -LiteralPath $library -Filter '*.dll' | Copy-Item -Destination $unrelated
         @'
-$context = [System.Runtime.Loader.AssemblyLoadContext]::new('TextMate.TestConsumer', $false)
-foreach ($file in [IO.Directory]::GetFiles((Join-Path $PSScriptRoot 'lib'), '*.dll')) {
-    $null = $context.LoadFromAssemblyPath($file)
+$context = [System.Runtime.Loader.AssemblyLoadContext]::All |
+    Where-Object Name -EQ 'TextMate.TestConsumer' |
+    Select-Object -First 1
+if ($null -eq $context) {
+    $context = [System.Runtime.Loader.AssemblyLoadContext]::new('TextMate.TestConsumer', $false)
+    foreach ($file in [IO.Directory]::GetFiles((Join-Path $PSScriptRoot 'lib'), '*.dll')) {
+        $null = $context.LoadFromAssemblyPath($file)
+    }
 }
 '@ | Set-Content -LiteralPath (Join-Path $consumer "$Module.psm1")
         $copy = Join-Path $TestDrive $Format 'TextMate'
@@ -177,6 +182,17 @@ foreach ($file in [IO.Directory]::GetFiles((Join-Path $PSScriptRoot 'lib'), '*.d
                 $reloaded.GetType().GetInterface('Spectre.Console.Rendering.IRenderable').Assembly
             }
             else { $reloaded.GetType().BaseType.Assembly }
+            # Switch back to a consumer whose framework is already loaded: assembly count stays unchanged.
+            $null = 'Write-Output 1' | Format-PowerShell -OutputFormat $format -ErrorAction Stop
+            $assemblyCount = [AppDomain]::CurrentDomain.GetAssemblies().Length
+            Remove-Module -Name $module -Force
+            Import-Module $consumerFile -Force
+            $sameAssemblyCount = $assemblyCount -eq [AppDomain]::CurrentDomain.GetAssemblies().Length
+            $switched = 'Write-Output 1' | Format-PowerShell -OutputFormat $format -ErrorAction Stop
+            $switchedFramework = if ($format -eq 'Spectre') {
+                $switched.GetType().GetInterface('Spectre.Console.Rendering.IRenderable').Assembly
+            }
+            else { $switched.GetType().BaseType.Assembly }
             [pscustomobject]@{
                 FirstFailed = $failed
                 Type = $value.GetType().FullName
@@ -184,6 +200,8 @@ foreach ($file in [IO.Directory]::GetFiles((Join-Path $PSScriptRoot 'lib'), '*.d
                 Imported = [bool](Get-Module $module)
                 Context = [System.Runtime.Loader.AssemblyLoadContext]::GetLoadContext($frameworkAssembly).Name
                 ReloadedContext = [System.Runtime.Loader.AssemblyLoadContext]::GetLoadContext($reloadedFramework).Name
+                SwitchedContext = [System.Runtime.Loader.AssemblyLoadContext]::GetLoadContext($switchedFramework).Name
+                SameAssemblyCount = $sameAssemblyCount
                 Runtime = $frameworkAssembly.GetName().Name
                 Text = [PSTextMate.Rendering.OutputRenderer]::GetDocument($value).Text
             } | ConvertTo-Json -Compress
@@ -196,6 +214,8 @@ foreach ($file in [IO.Directory]::GetFiles((Join-Path $PSScriptRoot 'lib'), '*.d
         $result.ConvertedType | Should -Be $Type
         $result.Context | Should -BeExactly 'TextMate.TestConsumer'
         $result.ReloadedContext | Should -BeExactly 'TextMate.TestConsumer.Reloaded'
+        $result.SameAssemblyCount | Should -BeTrue
+        $result.SwitchedContext | Should -BeExactly 'TextMate.TestConsumer'
         $result.Runtime | Should -BeExactly $Runtime
         $result.Text | Should -BeExactly 'Write-Output 1'
     }
