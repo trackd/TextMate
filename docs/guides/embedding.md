@@ -11,7 +11,7 @@ $document = 'Write-Output "hello"' | Format-PowerShell
 $renderable = $document.ToSpectre()
 $visual = $document.ToFullscreen()
 $fragment = $document.ToHtml()
-$document.ToHtml($true) | Set-Content -LiteralPath ./example.html -Encoding utf8
+$document.ToHtmlDocument() | Set-Content -LiteralPath ./example.html -Encoding utf8
 ```
 
 Spectre output belongs in a Spectre layout; Fullscreen output is a native XenoAtom visual for the application's layout and event loop. Import the consuming application before creating its native output when you need to share its framework types.
@@ -27,7 +27,8 @@ For code that inspects or renders documents directly:
 | `Images`, `GetImageBounds(index)` | Retained terminal images and their cell footprints. |
 | `WriteTo(writer, ansi)` | Write text and styling to a `TextWriter`. |
 | `ToAnsi()` | Create an ANSI string using the portable text presentation. |
-| `ToString()` | Return the original source. |
+| `ToString()` / `ToAnsi()` | Export styled ANSI text. |
+| `Source` / `ToString($false)` | Return the original source. |
 
 Presentation normalizes line endings, expands tabs to four-column stops and preserves grapheme boundaries during wrapping. Source control characters display as visible glyphs rather than executing terminal commands. Captured ANSI output can be converted separately with `VT.Parse(text)`.
 
@@ -92,3 +93,7 @@ Renderers fill unspecified foreground and background colors from the document's 
 Reference `PSTextMate.dll` and its bundled engine dependencies. Supply the UI framework if you use its native adapter. Markdown uses PowerShell's signed Markdig parser without shipping a second copy; standalone applications must provide a compatible `Markdig.Signed` runtime (compiled against 0.44.0).
 
 Direct image protocols need no codec library. Optional Sixel conversion requires a PowerShell runspace; callers without one retain image links when conversion is unavailable.
+
+`ToSpectre(width)`, `ToFullscreen(width)`, `ToHtml(width)` and `ToHtmlDocument(width)` accept a rendered width in terminal cells. `ToHtmlDocument()` includes the HTML page wrapper; `ToHtml()` returns a fragment.
+
+`TextContent` is a composition builder for rows, columns, panels and padding. Calling `ToDocument(width)` produces a `HighlightedDocument`. Spectre and Fullscreen conversions return their framework integration types; regular output retains the document.

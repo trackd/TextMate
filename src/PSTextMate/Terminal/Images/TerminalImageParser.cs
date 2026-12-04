@@ -152,79 +152,85 @@ internal static class TerminalImageParser {
     private static bool TryReadKitty(ReadOnlySpan<char> text, CellMetrics cells, out int consumed, out TerminalImage? image) {
         consumed = 0;
         image = null;
-        StringBuilder? data = null;
-        Dictionary<char, string>? first = null;
-        int position = 0;
-        int payloadLength = 0;
-        bool needsHeader = false;
-        while (true) {
-            ReadOnlySpan<char> rest = text[position..];
-            if (rest.Length < 3 || rest[0] != '\u001b' || rest[1] != '_' || rest[2] != 'G')
-                return false;
-            int end = FindTerminator(rest, 3);
-            if (end < 0)
-                return false;
-            ReadOnlySpan<char> body = rest[3..end];
-            int separator = body.IndexOf(';');
-            ReadOnlySpan<char> control = separator < 0 ? body : body[..separator];
-            ReadOnlySpan<char> chunk = separator < 0 ? [] : body[(separator + 1)..];
-            bool more;
-            if (first is null) {
-                if (!TryParseControls(control, ',', out Dictionary<char, string> values))
+        TextBufferWriter? data = null;
+        ControlValues first = default;
+        try {
+            int position = 0;
+            int payloadLength = 0;
+            bool needsHeader = false;
+            while (true) {
+                ReadOnlySpan<char> rest = text[position..];
+                if (rest.Length < 3 || rest[0] != '\u001b' || rest[1] != '_' || rest[2] != 'G')
                     return false;
-                // Display inline data at the cursor only: no file, temporary file or shared-memory media,
-                // no queries, deletions, animation or placements of images transmitted elsewhere.
-                if (!values.TryGetValue('a', out string? action) || action != "T"
-                    || (values.TryGetValue('t', out string? medium) && medium != "d")
-                    || values.ContainsKey('U') || values.ContainsKey('P') || values.ContainsKey('Q')) {
+                int end = FindTerminator(rest, 3);
+                if (end < 0)
                     return false;
-                }
-                first = values;
-                needsHeader = Number(first, 'c') <= 0 || Number(first, 'r') <= 0;
-                more = values.TryGetValue('m', out string? next) && next == "1";
-            }
-            else if (!TryReadKittyContinuation(control, out more)) {
-                return false;
-            }
-            if (chunk.ContainsAnyExcept(Base64))
-                return false;
-            payloadLength = checked(payloadLength + 5 + KittyControlLength(control) + (chunk.IsEmpty ? 0 : 1 + chunk.Length));
-            if (needsHeader && (data?.Length ?? 0) < 64 * 1024) {
-                data ??= new StringBuilder();
-                data.Append(chunk[..Math.Min(chunk.Length, 64 * 1024 - data.Length)]);
-            }
-            position += end + StringTerminator.Length;
-            if (position > MaximumLength)
-                return false;
-            if (!more)
-                break;
-        }
-        (int columns, int rows) = KittyCells(first, data?.ToString() ?? string.Empty, cells);
-        if (columns <= 0 || rows <= 0)
-            return false;
-        consumed = position;
-        // Validate first, then make the one retained payload string. Continuations need no dictionaries or strings.
-        string payload = string.Create(payloadLength, new KittyPayload(text[..position]), static (destination, source) => {
-            ReadOnlySpan<char> remaining = source.Text;
-            while (!remaining.IsEmpty) {
-                int end = remaining.IndexOf(StringTerminator, StringComparison.Ordinal);
-                ReadOnlySpan<char> body = remaining[3..end];
+                ReadOnlySpan<char> body = rest[3..end];
                 int separator = body.IndexOf(';');
                 ReadOnlySpan<char> control = separator < 0 ? body : body[..separator];
-                "\u001b_G".CopyTo(destination);
-                destination = destination[3..];
-                WriteKittyControls(control, ref destination);
-                if (separator >= 0 && separator + 1 < body.Length) {
-                    body[separator..].CopyTo(destination);
-                    destination = destination[(body.Length - separator)..];
+                ReadOnlySpan<char> chunk = separator < 0 ? [] : body[(separator + 1)..];
+                bool more;
+                if (position == 0) {
+                    if (!TryParseControls(control, ',', out ControlValues values))
+                        return false;
+                    // Display inline data at the cursor only: no file, temporary file or shared-memory media,
+                    // no queries, deletions, animation or placements of images transmitted elsewhere.
+                    if (!values.TryGetValue('a', out ReadOnlySpan<char> action) || !action.SequenceEqual("T")
+                        || (values.TryGetValue('t', out ReadOnlySpan<char> medium) && !medium.SequenceEqual("d"))
+                        || values.ContainsKey('U') || values.ContainsKey('P') || values.ContainsKey('Q')) {
+                        return false;
+                    }
+                    first = values;
+                    needsHeader = Number(first, 'c') <= 0 || Number(first, 'r') <= 0;
+                    more = values.TryGetValue('m', out ReadOnlySpan<char> next) && next.SequenceEqual("1");
                 }
-                StringTerminator.CopyTo(destination);
-                destination = destination[2..];
-                remaining = remaining[(end + 2)..];
+                else if (!TryReadKittyContinuation(control, out more)) {
+                    return false;
+                }
+                if (chunk.ContainsAnyExcept(Base64))
+                    return false;
+                payloadLength = checked(payloadLength + 5 + KittyControlLength(control) + (chunk.IsEmpty ? 0 : 1 + chunk.Length));
+                if (needsHeader && (data?.WrittenSpan.Length ?? 0) < 64 * 1024) {
+                    data ??= TextBufferWriter.Rent();
+                    data.Write(chunk[..Math.Min(chunk.Length, 64 * 1024 - data.WrittenSpan.Length)]);
+                }
+                position += end + StringTerminator.Length;
+                if (position > MaximumLength)
+                    return false;
+                if (!more)
+                    break;
             }
-        });
-        image = Create(columns, rows, payload, TerminalImageProtocol.Kitty);
-        return true;
+            (int columns, int rows) = KittyCells(first, data is null ? [] : data.WrittenSpan, cells);
+            if (columns <= 0 || rows <= 0)
+                return false;
+            consumed = position;
+            // Validate first, then make the one retained payload string. Continuations need no dictionaries or strings.
+            string payload = string.Create(payloadLength, new KittyPayload(text[..position]), static (destination, source) => {
+                ReadOnlySpan<char> remaining = source.Text;
+                while (!remaining.IsEmpty) {
+                    int end = remaining.IndexOf(StringTerminator, StringComparison.Ordinal);
+                    ReadOnlySpan<char> body = remaining[3..end];
+                    int separator = body.IndexOf(';');
+                    ReadOnlySpan<char> control = separator < 0 ? body : body[..separator];
+                    "\u001b_G".CopyTo(destination);
+                    destination = destination[3..];
+                    WriteKittyControls(control, ref destination);
+                    if (separator >= 0 && separator + 1 < body.Length) {
+                        body[separator..].CopyTo(destination);
+                        destination = destination[(body.Length - separator)..];
+                    }
+                    StringTerminator.CopyTo(destination);
+                    destination = destination[2..];
+                    remaining = remaining[(end + 2)..];
+                }
+            });
+            image = Create(columns, rows, payload, TerminalImageProtocol.Kitty);
+            return true;
+        }
+        finally {
+            if (data is not null)
+                TextBufferWriter.Return(data);
+        }
     }
 
     private readonly ref struct KittyPayload(ReadOnlySpan<char> text) {
@@ -286,7 +292,7 @@ internal static class TerminalImageParser {
         }
     }
 
-    private static (int Columns, int Rows) KittyCells(Dictionary<char, string> values, string data, CellMetrics cells) {
+    private static (int Columns, int Rows) KittyCells(ControlValues values, ReadOnlySpan<char> data, CellMetrics cells) {
         int columns = Number(values, 'c');
         int rows = Number(values, 'r');
         if (columns > 0 && rows > 0)
@@ -295,9 +301,9 @@ internal static class TerminalImageParser {
         (int width, int height) = (Number(values, 'w'), Number(values, 'h'));
         if (width <= 0 || height <= 0) {
             (width, height) = (Number(values, 's'), Number(values, 'v'));
-            if ((width <= 0 || height <= 0) && (!values.TryGetValue('f', out string? format) || format == "100")) {
+            if ((width <= 0 || height <= 0) && (!values.TryGetValue('f', out ReadOnlySpan<char> format) || format.SequenceEqual("100"))) {
                 ImageDimensions dimensions = default;
-                bool compressed = values.TryGetValue('o', out string? compression) && compression == "z";
+                bool compressed = values.TryGetValue('o', out ReadOnlySpan<char> compression) && compression.SequenceEqual("z");
                 if (!TryReadHeader(data, compressed, out dimensions))
                     return (0, 0);
                 (width, height) = (dimensions.Width, dimensions.Height);
@@ -322,26 +328,25 @@ internal static class TerminalImageParser {
         int colon = body.IndexOf(':');
         if (colon < 0)
             return false;
-        var arguments = new Dictionary<string, string>(StringComparer.Ordinal);
+        ReadOnlySpan<char> arguments = body[..colon];
         foreach (Range part in body[..colon].Split(';')) {
             ReadOnlySpan<char> entry = body[..colon][part];
             int equals = entry.IndexOf('=');
             if (equals <= 0)
                 return false;
-            arguments[entry[..equals].ToString()] = entry[(equals + 1)..].ToString();
         }
         // inline=0 (the default) asks the terminal to download the file: never pass that through.
-        if (!arguments.TryGetValue("inline", out string? inline) || inline != "1")
+        if (!Value(arguments, "inline", ';').SequenceEqual("1"))
             return false;
         ReadOnlySpan<char> data = body[(colon + 1)..];
         if (data.IsEmpty || data.ContainsAnyExcept(Base64))
             return false;
-        int columns = InlineSize(arguments.GetValueOrDefault("width"), cells.Width, cells.Columns);
-        int rows = InlineSize(arguments.GetValueOrDefault("height"), cells.Height, cells.Rows);
+        int columns = InlineSize(Value(arguments, "width", ';'), cells.Width, cells.Columns);
+        int rows = InlineSize(Value(arguments, "height", ';'), cells.Height, cells.Rows);
         if (columns < 0 || rows < 0)
             return false;
         int width = 0, height = 0;
-        if ((columns == 0 || rows == 0 || arguments.GetValueOrDefault("preserveAspectRatio") != "0")
+        if ((columns == 0 || rows == 0 || !Value(arguments, "preserveAspectRatio", ';').SequenceEqual("0"))
             && TryReadHeader(data, compressed: false, out ImageDimensions dimensions)) {
             (width, height) = (dimensions.Width, dimensions.Height);
         }
@@ -354,8 +359,8 @@ internal static class TerminalImageParser {
     }
 
     /// <summary>N cells, Npx pixels, N% of the terminal, or auto (0). -1 for an invalid size.</summary>
-    private static int InlineSize(string? value, int cellPixels, int terminalCells) {
-        if (string.IsNullOrEmpty(value) || value == "auto")
+    private static int InlineSize(ReadOnlySpan<char> value, int cellPixels, int terminalCells) {
+        if (value.IsEmpty || value.SequenceEqual("auto"))
             return 0;
         ReadOnlySpan<char> span = value;
         if (span.EndsWith("px", StringComparison.Ordinal))
@@ -366,6 +371,17 @@ internal static class TerminalImageParser {
             return terminalCells > 0 ? Math.Max(1, terminalCells * percent / 100) : -1;
         }
         return int.TryParse(span, NumberStyles.None, CultureInfo.InvariantCulture, out int count) ? count : -1;
+    }
+
+    private static ReadOnlySpan<char> Value(ReadOnlySpan<char> arguments, ReadOnlySpan<char> key, char separator) {
+        ReadOnlySpan<char> value = default;
+        foreach (Range range in arguments.Split(separator)) {
+            ReadOnlySpan<char> entry = arguments[range];
+            int equals = entry.IndexOf('=');
+            if (equals > 0 && entry[..equals].SequenceEqual(key))
+                value = entry[(equals + 1)..];
+        }
+        return value;
     }
 
     // DCS ! g header,header;!base64 ST
@@ -379,27 +395,20 @@ internal static class TerminalImageParser {
         int bodyStart = body.IndexOf(";!", StringComparison.Ordinal);
         ReadOnlySpan<char> headerText = bodyStart < 0 ? body : body[..bodyStart];
         ReadOnlySpan<char> data = bodyStart < 0 ? [] : body[(bodyStart + 2)..];
-        var headers = new List<(string Key, string? Value)>();
-        foreach (Range part in headerText.Split(',')) {
-            ReadOnlySpan<char> entry = headerText[part];
-            if (entry.IsEmpty)
-                continue;
-            int equals = entry.IndexOf('=');
-            headers.Add(equals < 0 ? (entry.ToString(), null) : (entry[..equals].ToString(), entry[(equals + 1)..].ToString()));
-        }
         // Only the one-shot render carries its own image; named uploads, renders and queries manage terminal state.
-        if (!headers.Any(static header => header is ("o", "s")) || data.IsEmpty
+        bool oneShot = false;
+        foreach (Range part in headerText.Split(','))
+            oneShot |= headerText[part].SequenceEqual("o=s");
+        if (!oneShot || data.IsEmpty
             || data.ContainsAnyExcept(Base64)) {
             return false;
         }
         // s requests a status reply on standard input; l scrolls the page. The placement owns neither.
-        headers.RemoveAll(static header => header.Key is "s" or "l");
-        string? Value(string key) => headers.LastOrDefault(header => header.Key == key).Value;
-        int columns = ParseNumber(Value("c"));
-        int rows = ParseNumber(Value("r"));
+        int columns = ParseNumber(Value(headerText, "c", ','));
+        int rows = ParseNumber(Value(headerText, "r", ','));
         if (columns <= 0 || rows <= 0) {
-            int width = ParseNumber(Value("w"));
-            int height = ParseNumber(Value("h"));
+            int width = ParseNumber(Value(headerText, "w", ','));
+            int height = ParseNumber(Value(headerText, "h", ','));
             if ((width <= 0 || height <= 0) && TryReadHeader(data, compressed: false, out ImageDimensions dimensions))
                 (width, height) = (dimensions.Width, dimensions.Height);
             (columns, rows) = FitCells(columns, rows, width, height, cells, aspect: true);
@@ -407,9 +416,29 @@ internal static class TerminalImageParser {
         if (columns <= 0 || rows <= 0)
             return false;
         consumed = end + StringTerminator.Length;
-        string payload = "\u001bP!g" + string.Join(',', headers.Select(static header => header.Value is null ? header.Key : header.Key + "=" + header.Value))
-            + ";!" + data.ToString() + StringTerminator;
-        image = Create(columns, rows, payload, TerminalImageProtocol.GoodImage);
+        var writer = TextBufferWriter.Rent();
+        try {
+            writer.Write("\u001bP!g");
+            bool first = true;
+            foreach (Range part in headerText.Split(',')) {
+                ReadOnlySpan<char> entry = headerText[part];
+                int equals = entry.IndexOf('=');
+                ReadOnlySpan<char> key = equals < 0 ? entry : entry[..equals];
+                if (entry.IsEmpty || key.SequenceEqual("s") || key.SequenceEqual("l"))
+                    continue;
+                if (!first)
+                    writer.Write(',');
+                first = false;
+                writer.Write(entry);
+            }
+            writer.Write(";!");
+            writer.Write(data);
+            writer.Write(StringTerminator);
+            image = Create(columns, rows, writer.ToString(), TerminalImageProtocol.GoodImage);
+        }
+        finally {
+            TextBufferWriter.Return(writer);
+        }
         return true;
     }
 
@@ -484,22 +513,43 @@ internal static class TerminalImageParser {
         return end < 0 || start + end > MaximumLength ? -1 : start + end;
     }
 
-    private static bool TryParseControls(ReadOnlySpan<char> control, char separator, out Dictionary<char, string> values) {
-        values = [];
+    private static bool TryParseControls(ReadOnlySpan<char> control, char separator, out ControlValues values) {
+        values = default;
+        ulong seen = 0;
         foreach (Range part in control.Split(separator)) {
             ReadOnlySpan<char> entry = control[part];
-            if (entry.Length < 3 || entry[1] != '=' || !char.IsAsciiLetter(entry[0]) || values.ContainsKey(entry[0])
+            if (entry.Length < 3 || entry[1] != '=' || !char.IsAsciiLetter(entry[0])
                 || entry[2..].ContainsAnyExcept(ControlValue)) {
                 return false;
             }
-            values.Add(entry[0], entry[2..].ToString());
+            ulong bit = 1UL << (entry[0] - 'A');
+            if ((seen & bit) != 0)
+                return false;
+            seen |= bit;
         }
+        values = new(control);
         return true;
     }
 
-    private static int Number(Dictionary<char, string> values, char key) =>
-        values.TryGetValue(key, out string? value) ? ParseNumber(value) : 0;
+    private readonly ref struct ControlValues(ReadOnlySpan<char> controls) {
+        private readonly ReadOnlySpan<char> _controls = controls;
+        internal bool ContainsKey(char key) => TryGetValue(key, out _);
+        internal bool TryGetValue(char key, out ReadOnlySpan<char> value) {
+            foreach (Range range in _controls.Split(',')) {
+                ReadOnlySpan<char> entry = _controls[range];
+                if (entry.Length >= 3 && entry[0] == key) {
+                    value = entry[2..];
+                    return true;
+                }
+            }
+            value = default;
+            return false;
+        }
+    }
 
-    private static int ParseNumber(string? value) =>
+    private static int Number(ControlValues values, char key) =>
+        values.TryGetValue(key, out ReadOnlySpan<char> value) ? ParseNumber(value) : 0;
+
+    private static int ParseNumber(ReadOnlySpan<char> value) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int number) ? number : 0;
 }

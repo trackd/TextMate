@@ -29,10 +29,11 @@ public sealed partial class HtmlOutputTests {
     [InlineData("<script>alert(\"&'🦊\")</script>\r\n\n")]
     public void Html_EscapesSourceAndPreservesVisibleText(string source) {
         HighlightedDocument document = SyntaxHighlighter.Highlight(source, "plaintext");
-        string html = Assert.IsType<string>(document.ConvertTo(OutputFormat.Html));
+        HighlightedDocument output = Assert.IsType<HighlightedDocument>(document.ConvertTo(OutputFormat.Html));
+        string html = output.ToString();
         Assert.DoesNotContain("<script>", html);
-        Assert.Equal(OutputRenderer.GetDocument(html).Text, WebUtility.HtmlDecode(Tags().Replace(html, string.Empty)));
-        Assert.Equal(source, OutputRenderer.GetDocument(html).Source);
+        Assert.Equal(OutputRenderer.GetDocument(output).Text, WebUtility.HtmlDecode(Tags().Replace(html, string.Empty)));
+        Assert.Equal(source, OutputRenderer.GetDocument(output).Source);
     }
 
     [Fact]
@@ -42,7 +43,7 @@ public sealed partial class HtmlOutputTests {
         Assert.Contains("color:#", html);
         Assert.Contains("&lt;&amp;&gt;", html);
         using var plain = new StringWriter();
-        ((HighlightedDocument)document.ConvertTo(OutputFormat.Text)).WriteTo(plain, false);
+        ((HighlightedDocument)document.ConvertTo(OutputFormat.Native)).WriteTo(plain, false);
         Assert.Equal(plain.ToString(), WebUtility.HtmlDecode(Tags().Replace(html, string.Empty)));
     }
 
@@ -51,17 +52,17 @@ public sealed partial class HtmlOutputTests {
         HighlightedDocument document = SyntaxHighlighter.Highlight("42", "plaintext");
         using var writer = new StringWriter();
         document.WriteHtml(writer, true);
-        Assert.Equal(document.ToHtml(true), writer.ToString());
+        Assert.Equal(document.ToHtmlDocument(), writer.ToString());
         Assert.StartsWith("<!doctype html>", writer.ToString());
         Assert.EndsWith("</body></html>", writer.ToString());
     }
 
     [Fact]
     public void Text_ConversionRetainsPreparedObjectAndRejectsInvalidFormat() {
-        HighlightedDocument document = Assert.IsType<HighlightedDocument>(SyntaxHighlighter.Highlight("42").ConvertTo(OutputFormat.Text));
-        Assert.Same(document, document.ConvertTo(OutputFormat.Text));
+        HighlightedDocument document = Assert.IsType<HighlightedDocument>(SyntaxHighlighter.Highlight("42").ConvertTo(OutputFormat.Native));
+        Assert.Same(document, document.ConvertTo(OutputFormat.Native));
         Assert.Throws<ArgumentOutOfRangeException>(() => document.ConvertTo((OutputFormat)999));
-        Assert.Equal((string[])["Text", "Spectre", "Fullscreen", "Html"], Enum.GetNames<OutputFormat>());
+        Assert.Equal((string[])["Native", "Spectre", "Fullscreen", "Html", "PlainText"], Enum.GetNames<OutputFormat>());
         Assert.Equal(15, Enum.GetValues<ThemeName>().Length);
     }
 }

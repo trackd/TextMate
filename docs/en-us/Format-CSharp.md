@@ -82,7 +82,7 @@ HelpMessage: ''
 
 ### -Width
 
-Caps the layout width in terminal columns for every output format. Like a Spectre renderable, Text and native output are laid out when they are displayed, at the width then available (the console window width, or the width of a native container); -Width only narrows that width. When omitted, Text output reflows to the current window, and HTML output keeps each source line unwrapped. With -LineNumbers, wrapped rows keep the source line's number and leave the gutter of continuation rows blank.
+Caps the layout width in terminal columns for every output format. Like a Spectre renderable, Native output is laid out when they are displayed, at the width then available (the console window width, or the width of a native container); -Width only narrows that width. When omitted, Native output reflows to the current window, and HTML output keeps each source line unwrapped. With -LineNumbers, wrapped rows keep the source line's number and leave the gutter of continuation rows blank.
 
 ```yaml
 Type: System.Int32
@@ -103,7 +103,7 @@ HelpMessage: ''
 
 ### -OutputFormat
 
-Selects Text (default), Spectre, Fullscreen, or Html. Html returns an escaped HTML fragment as a string. Text returns a source-preserving HighlightedDocument displayed directly as ANSI or plain text. Spectre and Fullscreen return native framework objects. TextMate ships their lightweight adapters and automatically imports an installed PwshSpectreConsole or fullscreen module when explicitly requested. A build with -Renderer can bundle the optional UI runtime instead. Every format uses the same rich Markdown, styles, links, wrapping and line numbers at the same Width and theme. Alternate selects Markdown source highlighting for every format. The shared image decoder is optional and independent of OutputFormat.
+Selects Native (default), PlainText, Spectre, Fullscreen, or Html. Native, PlainText and Html return a source-preserving HighlightedDocument. PowerShell formatting displays styled native text, unstyled text, or escaped HTML respectively. Spectre and Fullscreen return native framework objects. TextMate ships their lightweight adapters and automatically imports an installed PwshSpectreConsole or fullscreen module when explicitly requested. A build with -Renderer can bundle the optional UI runtime instead. Every format uses the same rich Markdown, styles, links, wrapping and line numbers at the same Width and theme. Alternate selects Markdown source highlighting for every format. The shared image decoder is optional and independent of OutputFormat.
 
 ```yaml
 Type: PSTextMate.Rendering.OutputFormat

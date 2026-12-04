@@ -56,6 +56,7 @@ public sealed class HighlightedDocument {
         new(Source, Language, Theme, ShowLineNumbers, ranges, lines, LimitExceededCount, text, Catalog, images, lineNumbers);
 
     private HighlightedDocument(HighlightedDocument original, string? text = null, bool presented = true, bool? lineNumbers = null) {
+        OutputFormat = original.OutputFormat;
         LayoutSource = original.LayoutSource;
         LayoutOptions = original.LayoutOptions;
         Catalog = original.Catalog;
@@ -116,14 +117,39 @@ public sealed class HighlightedDocument {
 
     /// <summary>Converts this document to another output representation.</summary>
     public object ConvertTo(OutputFormat format) => OutputRenderer.Render(this, format);
-    public HighlightedDocument ToDocument() => (HighlightedDocument)ConvertTo(OutputFormat.Text);
+    public object ConvertTo(OutputFormat format, int width) {
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        var options = new RendererOptions(Width: width);
+        return OutputRenderer.Render(new TextMateView(this, options).Layout(width), format, options);
+    }
+    public HighlightedDocument ToDocument() => (HighlightedDocument)OutputRenderer.Render(this, OutputFormat.Native);
     public object ToSpectre() => ConvertTo(OutputFormat.Spectre);
+    public object ToSpectre(int width) => ConvertTo(OutputFormat.Spectre, width);
     public object ToFullscreen() => ConvertTo(OutputFormat.Fullscreen);
+    public object ToFullscreen(int width) => ConvertTo(OutputFormat.Fullscreen, width);
     public TextContent AsContent() => TextContent.FromDocument(this);
 
-    public string ToHtml(bool fullDocument = false) => HtmlRenderer.Format(this, fullDocument);
+    public string ToHtml() => HtmlRenderer.Format(this);
+    public string ToHtml(int width) => HtmlRenderer.Format(PrepareExport(width));
+    public string ToHtmlDocument() => HtmlRenderer.Format(this, fullDocument: true);
+    public string ToHtmlDocument(int width) => HtmlRenderer.Format(PrepareExport(width), fullDocument: true);
+
+    private HighlightedDocument PrepareExport(int width) {
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        return new TextMateView(this, new RendererOptions(Width: width)).Layout(width);
+    }
 
     public void WriteHtml(TextWriter writer, bool fullDocument = false) => HtmlRenderer.Write(this, writer, fullDocument);
 
-    public override string ToString() => Source;
+    /// <summary>Exports styled ANSI text; false returns the original, unrendered source.</summary>
+    public string ToString(bool styled) => styled ? ToAnsi() : Source;
+    public override string ToString() => OutputFormat switch {
+        OutputFormat.Html => HtmlRenderer.Format(this),
+        OutputFormat.PlainText => TextRenderer.FormatText(this, ansi: false),
+        _ => ToAnsi()
+    };
+
+    /// <summary>The representation used by PowerShell formatting.</summary>
+    public OutputFormat OutputFormat { get; private init; } = OutputFormat.Native;
+    internal HighlightedDocument WithOutputFormat(OutputFormat format) => OutputFormat == format ? this : new(this, presented: IsPresented) { OutputFormat = format };
 }

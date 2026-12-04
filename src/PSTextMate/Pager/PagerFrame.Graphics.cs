@@ -13,6 +13,7 @@ internal sealed partial class PagerFrame {
     internal bool HasKittyPlacements { get; private set; }
 
     private void AppendGraphics(PagerState state, bool supported) {
+        supported &= !state.PlainText;
         _graphicsPainted = false;
         bool sameDocument = ReferenceEquals(_graphicsDocument, state.Document);
         _graphicsDocument = state.Document;

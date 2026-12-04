@@ -10,8 +10,9 @@ public static class TextPager {
             DocumentPresentation.Prepare(document, options).WriteTo(Console.Out, ansi: false);
             return;
         }
-        TerminalGraphics graphics = document.Images.IsEmpty && document.Language != "markdown"
+        bool plain = document.OutputFormat == OutputFormat.PlainText;
+        TerminalGraphics graphics = plain || document.Images.IsEmpty && document.Language != "markdown"
             ? default : DocumentPresentation.GetTerminalGraphics();
-        TerminalPager.Run(new PagerState(new TextMateView(document, options)), new PagerTerminal(graphics), cancellationToken);
+        TerminalPager.Run(new PagerState(new TextMateView(document, options)) { PlainText = plain }, new PagerTerminal(graphics), cancellationToken);
     }
 }

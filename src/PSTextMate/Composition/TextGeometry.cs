@@ -55,7 +55,7 @@ public static class TextGeometry {
 
 /// <summary>Panel border geometry, usable independently of the pager or rendering framework.</summary>
 public static class PanelFrame {
-    internal static string Characters(PanelBorder border) => border switch {
+    internal static ReadOnlySpan<char> Characters(PanelBorder border) => border switch {
         PanelBorder.Rounded => "╭╮╰╯─│",
         PanelBorder.Square => "┌┐└┘─│",
         PanelBorder.DoubleLine => "╔╗╚╝═║",
@@ -66,42 +66,29 @@ public static class PanelFrame {
     public static string Border(int width, string? title = null, bool bottom = false,
         PanelBorder border = PanelBorder.Rounded, TextAlignment alignment = TextAlignment.Left) {
         ArgumentOutOfRangeException.ThrowIfNegative(width);
-        string characters = Characters(border);
-        if (width == 0)
-            return string.Empty;
-        if (width == 1)
-            return characters[bottom ? 2 : 0].ToString();
-        string safe = SafeTitle(title ?? string.Empty);
-        int inner = width - 2;
-        int prefix = safe.Length == 0 || inner == 0 ? 0 : 1;
-        int fit = TerminalCells.Fit(safe, Math.Max(0, inner - prefix));
-        int cells = TerminalCells.Measure(safe.AsSpan(0, fit));
-        int left = TextGeometry.AlignmentOffset(inner, cells + prefix, alignment);
-        return string.Create(width + fit - cells, (characters, safe, fit, left, prefix, bottom), static (destination, state) => {
-            destination.Fill(state.characters[4]);
-            destination[0] = state.characters[state.bottom ? 2 : 0];
-            destination[^1] = state.characters[state.bottom ? 3 : 1];
-            state.safe.AsSpan(0, state.fit).CopyTo(destination[(1 + state.left + state.prefix)..]);
-        });
+        var writer = TextBufferWriter.Rent();
+        try {
+            WriteBorder(writer, width, title, bottom, border, alignment);
+            return writer.ToString();
+        }
+        finally {
+            TextBufferWriter.Return(writer);
+        }
     }
 
-    public static void WriteBorder(TextWriter writer, int width, ReadOnlySpan<char> title = default, bool bottom = false,
+    public static void WriteBorder(TextWriter writer, int width, scoped ReadOnlySpan<char> title = default, bool bottom = false,
         PanelBorder border = PanelBorder.Rounded, TextAlignment alignment = TextAlignment.Left) {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentOutOfRangeException.ThrowIfNegative(width);
-        string characters = Characters(border);
+        ReadOnlySpan<char> characters = Characters(border);
         if (width == 0)
             return;
         writer.Write(characters[bottom ? 2 : 0]);
         if (width == 1)
             return;
         int inner = width - 2;
-        foreach (char value in title) {
-            if (char.IsControl(value)) {
-                title = SafeTitle(title);
-                break;
-            }
-        }
+        using var safe = new TerminalTitle(title, stackalloc char[256]);
+        title = safe.Text;
         int prefix = title.IsEmpty || inner == 0 ? 0 : 1;
         title = title[..TerminalCells.Fit(title, Math.Max(0, inner - prefix))];
         int occupied = TerminalCells.Measure(title) + prefix;
@@ -110,27 +97,6 @@ public static class PanelFrame {
         writer.Write(title);
         TextGeometry.WritePadding(writer, inner - left - occupied, characters[4]);
         writer.Write(characters[bottom ? 3 : 1]);
-    }
-
-    internal static string SafeTitle(ReadOnlySpan<char> title) {
-        foreach (char value in title) {
-            if (char.IsControl(value)) {
-                return string.Create(title.Length, title.ToString(), static (destination, source) => {
-                    for (int index = 0; index < source.Length; index++)
-                        destination[index] = char.IsControl(source[index]) ? TerminalText.Visible(source[index]) : source[index];
-                });
-            }
-        }
-        return title.ToString();
-    }
-
-    internal static string SafeTitle(string title) {
-        foreach (char value in title) {
-            if (char.IsControl(value))
-                return SafeTitle(title.AsSpan());
-        }
-
-        return title;
     }
 
     public static void WriteRowStart(TextWriter writer, int width, int leftPadding = 0, PanelBorder border = PanelBorder.Rounded) {

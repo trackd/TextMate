@@ -34,7 +34,7 @@ public sealed class LayoutTests {
     [Fact]
     public void Display_LaysOutAtTheWidthAvailableWhenShown() {
         HighlightedDocument document = SyntaxHighlighter.Highlight(LongLine, "powershell", "DarkPlus");
-        var output = (HighlightedDocument)OutputRenderer.Render(document, OutputFormat.Text, new RendererOptions(Width: 40, ConstrainWidth: false));
+        var output = (HighlightedDocument)OutputRenderer.Render(document, OutputFormat.Native, new RendererOptions(Width: 40, ConstrainWidth: false));
 
         Assert.True(output.LineCount > 1);
         Assert.Equal(1, OutputRenderer.LayoutForDisplay(output, 200).LineCount);
@@ -45,7 +45,7 @@ public sealed class LayoutTests {
     [Fact]
     public void Display_ExplicitWidthCapsTheAvailableWidth() {
         HighlightedDocument document = SyntaxHighlighter.Highlight(LongLine, "powershell", "DarkPlus");
-        var output = (HighlightedDocument)OutputRenderer.Render(document, OutputFormat.Text, new RendererOptions(Width: 40, ConstrainWidth: true));
+        var output = (HighlightedDocument)OutputRenderer.Render(document, OutputFormat.Native, new RendererOptions(Width: 40, ConstrainWidth: true));
 
         HighlightedDocument displayed = OutputRenderer.LayoutForDisplay(output, 200);
         Assert.True(displayed.LineCount > 1);

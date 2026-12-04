@@ -115,7 +115,8 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
         OutputRenderer.Render(ToDocument(width), format, new RendererOptions(Width: width, ConstrainWidth: false));
     public object ToSpectre(int width = 80) => ConvertTo(OutputFormat.Spectre, width);
     public object ToFullscreen(int width = 80) => ConvertTo(OutputFormat.Fullscreen, width);
-    public string ToHtml(bool fullDocument = false, int width = 80) => ToDocument(width).ToHtml(fullDocument);
+    public string ToHtml(int width = 80) => ToDocument(width).ToHtml(width);
+    public string ToHtmlDocument(int width = 80) => ToDocument(width).ToHtmlDocument(width);
     public void WriteTo(TextWriter writer, int width = 80, bool ansi = true) => Layout(width).WriteTo(writer, ansi);
 
     private sealed class DocumentContent(HighlightedDocument document) : TextContent {
@@ -129,7 +130,8 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     private sealed class RuleContent(string title, TextStyle style, TextAlignment alignment) : TextContent {
         protected override HighlightedDocument LayoutCore(int width) {
             ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
-            string safe = PanelFrame.SafeTitle(title);
+            using var normalized = new TerminalTitle(title, stackalloc char[256]);
+            ReadOnlySpan<char> safe = normalized.Text;
             safe = safe[..TerminalCells.Fit(safe, Math.Max(0, width - 2))];
             int cells = safe.Length == 0 ? 0 : TerminalCells.Measure(safe) + 2;
             int left = TextGeometry.AlignmentOffset(width, cells, alignment);
@@ -284,15 +286,15 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
             var builder = new PresentedTextBuilder();
             ContentLayout.Border(builder, width, options.Header, false, options);
             int height = checked(document.LineCount + (options.VerticalPadding * 2));
-            string characters = PanelFrame.Characters(options.Border);
+            ReadOnlySpan<char> characters = PanelFrame.Characters(options.Border);
             for (int row = 0; row < height; row++) {
                 builder.NewLine();
-                builder.Append(characters.AsSpan(5, 1), options.BorderStyle);
+                builder.Append(characters.Slice(5, 1), options.BorderStyle);
                 builder.AppendRepeated(' ', padding, TextStyle.Plain);
                 ContentLayout.Row(builder, document, row - options.VerticalPadding, contentWidth);
                 builder.AppendRepeated(' ', padding, TextStyle.Plain);
                 if (width > 1)
-                    builder.Append(characters.AsSpan(5, 1), options.BorderStyle);
+                    builder.Append(characters.Slice(5, 1), options.BorderStyle);
             }
             builder.NewLine();
             ContentLayout.Border(builder, width, options.Footer, true, options);
@@ -331,21 +333,29 @@ internal static class ContentLayout {
         return builder.Build(document.WithoutLineNumbers());
     }
 
-    internal static void Border(PresentedTextBuilder builder, int width, string? title, bool bottom, PanelOptions options) {
-        title = PanelFrame.SafeTitle(title ?? string.Empty);
-        string border = PanelFrame.Border(width, title, bottom, options.Border, options.TitleAlignment);
-        if (string.IsNullOrEmpty(title)) {
-            builder.Append(border, options.BorderStyle);
-            return;
+    internal static void Border(PresentedTextBuilder builder, int width, ReadOnlySpan<char> title, bool bottom, PanelOptions options) {
+        using var normalized = new TerminalTitle(title, stackalloc char[256]);
+        ReadOnlySpan<char> safe = normalized.Text;
+        var writer = TextBufferWriter.Rent();
+        try {
+            PanelFrame.WriteBorder(writer, width, safe, bottom, options.Border, options.TitleAlignment);
+            ReadOnlySpan<char> border = writer.WrittenSpan;
+            if (safe.IsEmpty) {
+                builder.Append(border, options.BorderStyle);
+                return;
+            }
+            // The geometry helper also sanitizes and clips the title. Match its occupied slice in cells.
+            int inner = Math.Max(0, width - 2);
+            int titleCells = TerminalCells.Measure(safe[..TerminalCells.Fit(safe, Math.Max(0, inner - 1))]);
+            int offset = 1 + TextGeometry.AlignmentOffset(inner, titleCells + (inner > 0 ? 1 : 0), options.TitleAlignment) + (inner > 0 ? 1 : 0);
+            int prefix = TerminalCells.Fit(border, Math.Min(width, offset));
+            int length = TerminalCells.Fit(border[prefix..], titleCells);
+            builder.Append(border[..prefix], options.BorderStyle);
+            builder.Append(border.Slice(prefix, length), options.TitleStyle);
+            builder.Append(border[(prefix + length)..], options.BorderStyle);
         }
-        // The geometry helper also sanitizes and clips the title. Match its occupied slice in cells.
-        int inner = Math.Max(0, width - 2);
-        int titleCells = TerminalCells.Measure(title.AsSpan(0, TerminalCells.Fit(title, Math.Max(0, inner - 1))));
-        int offset = 1 + TextGeometry.AlignmentOffset(inner, titleCells + (inner > 0 ? 1 : 0), options.TitleAlignment) + (inner > 0 ? 1 : 0);
-        int prefix = TerminalCells.Fit(border, Math.Min(width, offset));
-        int length = TerminalCells.Fit(border.AsSpan(prefix), titleCells);
-        builder.Append(border.AsSpan(0, prefix), options.BorderStyle);
-        builder.Append(border.AsSpan(prefix, length), options.TitleStyle);
-        builder.Append(border.AsSpan(prefix + length), options.BorderStyle);
+        finally {
+            TextBufferWriter.Return(writer);
+        }
     }
 }

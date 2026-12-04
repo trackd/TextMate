@@ -6,7 +6,8 @@ namespace PSTextMate.Commands;
 /// </summary>
 [Cmdlet(VerbsCommon.Format, "Markdown")]
 [Alias("fmd")]
-[OutputType(typeof(HighlightedDocument), typeof(string))]
+[OutputType(typeof(HighlightedDocument))]
+[OutputType("PSTextMate.Spectre.TextMateRenderable", "PSTextMate.XenoAtom.TextMateVisual")]
 public sealed class FormatMarkdownCmdlet : TextMateCmdletBase {
     /// <summary>
     /// When present, force the standard renderer even for Markdown grammars.
