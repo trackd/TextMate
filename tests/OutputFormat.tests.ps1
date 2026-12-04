@@ -51,6 +51,12 @@ Describe 'Output format presentation parity' -Tag 'Adapter' {
         $document.ToSpectre().GetType().FullName | Should -BeExactly 'PSTextMate.Spectre.TextMateRenderable'
         $document.ToFullscreen().GetType().FullName | Should -BeExactly 'PSTextMate.XenoAtom.TextMateVisual'
         $document.ToDocument().Text | Should -BeExactly $document.Text
+        $presented = [PSTextMate.Terminal.VT]::Parse("`e[31mred`e[0m")
+        foreach ($format in @('Html', 'PlainText')) {
+            $converted = $presented.ConvertTo($format)
+            $converted.ToSpectre().Document.OutputFormat.ToString() | Should -BeExactly 'Native'
+            $converted.ToFullscreen().Document.OutputFormat.ToString() | Should -BeExactly 'Native'
+        }
         $content = $document.AsContent().Panel('Code')
         $content.ToSpectre(40).Document.Text | Should -BeExactly $content.ToDocument(40).Text
         $content.ToFullscreen(40).Document.Text | Should -BeExactly $content.ToDocument(40).Text

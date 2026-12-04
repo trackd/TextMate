@@ -45,7 +45,7 @@ public static class OutputRenderer {
         if (OutputAdapter.For(format) is not null)
             EnsureConsumer(format, AppDomain.CurrentDomain.GetAssemblies().Length);
         object result;
-        result = Get(format).Render(document, options);
+        result = Get(format).Render(document.WithOutputFormat(OutputFormat.Native), options);
         if (result is not ITextMateOutput)
             Documents.AddOrUpdate(result, DocumentPresentation.Prepare(document, options));
         return result;
@@ -93,6 +93,8 @@ public static class OutputRenderer {
             value = wrapper.BaseObject;
         if (value is TextContent content)
             return TextRenderer.Format(content.Layout(availableWidth));
+        if (value is HighlightedDocument { OutputFormat: OutputFormat.Html } html)
+            return HtmlRenderer.Format(html);
         return TryGetDocument(value, out HighlightedDocument? document)
             ? FormatDocument(LayoutForDisplay(document!, availableWidth).WithOutputFormat(document!.OutputFormat))
             : value.ToString() ?? string.Empty;
