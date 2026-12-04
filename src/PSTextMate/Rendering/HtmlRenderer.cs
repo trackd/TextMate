@@ -19,7 +19,7 @@ public static class HtmlRenderer {
         if (fullDocument)
             writer.Write("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>TextMate</title></head><body>");
         TextStyle defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
-        writer.Write("<pre class=\"textmate\" style=\"white-space:pre;tab-size:4;font-family:monospace;font-variant-ligatures:none;");
+        writer.Write("<pre class=\"textmate\" style=\"white-space:pre;tab-size:4;font-family:monospace;font-variant-ligatures:none;font-variant-emoji:unicode;");
         Color(writer, "color:#", defaults.Foreground);
         Color(writer, "background-color:#", defaults.Background);
         // A first literal newline immediately after <pre> is discarded by HTML parsers.
