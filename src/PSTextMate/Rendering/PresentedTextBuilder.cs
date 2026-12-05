@@ -2,7 +2,8 @@ namespace PSTextMate.Rendering;
 
 internal sealed class PresentedTextBuilder {
     private List<PlacedImage>? _images;
-    internal void AddImage(int offset, TerminalImage image) => (_images ??= []).Add(new(offset, image));
+    internal void AddImage(int offset, TerminalImage image, bool syntheticRows = false) =>
+        (_images ??= []).Add(new(offset, image) { HasSyntheticRows = syntheticRows });
     internal static readonly TextStyle Plain = new(-1, -1, TextDecoration.None);
     private readonly StringBuilder _text = new();
     private readonly List<StyledRange> _ranges = [];
@@ -106,7 +107,7 @@ internal sealed class PresentedTextBuilder {
 
     internal void Append(HighlightedDocument document) {
         foreach (PlacedImage image in document.Images.Span)
-            AddImage(_text.Length + image.Start, image.Image);
+            AddImage(_text.Length + image.Start, image.Image, image.HasSyntheticRows);
         int cursor = 0;
         foreach (StyledRange range in document.Ranges.Span) {
             Append(document.Text.AsSpan(cursor, range.Start - cursor), Plain);
@@ -116,10 +117,10 @@ internal sealed class PresentedTextBuilder {
         Append(document.Text.AsSpan(cursor), Plain);
     }
 
-    internal void AppendSlice(HighlightedDocument document, int start, int length) {
+    internal void AppendSlice(HighlightedDocument document, int start, int length, bool preserveSyntheticRows = true) {
         foreach (PlacedImage image in document.Images.Span) {
             if (image.Start >= start && (image.Start < start + length || (length == 0 && image.Start == start)))
-                AddImage(_text.Length + image.Start - start, image.Image);
+                AddImage(_text.Length + image.Start - start, image.Image, preserveSyntheticRows && image.HasSyntheticRows);
         }
         int cursor = start;
         int end = start + length;

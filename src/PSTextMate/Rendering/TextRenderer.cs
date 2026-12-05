@@ -69,7 +69,7 @@ public static partial class TextRenderer {
     /// <summary>The formatter triggers raw rendering for terminal images; returned text contains no image packets.</summary>
     public static string Format(HighlightedDocument document) => Format(document,
         TerminalFrameWriter.ConsoleOutput, graphics: !document.Images.IsEmpty
-            && !Console.IsOutputRedirected && PowerShellOutput.IsHostOutput());
+            && !Console.IsOutputRedirected && PowerShellOutput.IsConsoleOutput());
 
     internal static string Format(HighlightedDocument document, TextWriter output, bool graphics) {
         bool ansi = PSStyle.Instance.OutputRendering != OutputRendering.PlainText;

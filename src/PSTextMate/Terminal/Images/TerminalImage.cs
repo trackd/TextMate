@@ -60,4 +60,6 @@ public sealed class TerminalImage {
 }
 
 /// <summary>UTF-16 offset of the top-left cell of an image's portable fallback.</summary>
-public readonly record struct PlacedImage(int Start, TerminalImage Image);
+public readonly record struct PlacedImage(int Start, TerminalImage Image) {
+    internal bool HasSyntheticRows { get; init; }
+}

@@ -66,6 +66,43 @@ public sealed class TerminalImageOutputTests {
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void PlainTextWidthExports_SuppressImagesBeforeDocumentAndCompositionLayout(int mode) {
+        var source = SyntaxHighlighter.Highlight("![caption](missing-image.png)", "markdown");
+        var content = source.AsContent();
+        string plain = mode switch {
+            0 => (string)source.ConvertTo(OutputFormat.PlainText, 40),
+            1 => source.ToPlainText(40),
+            2 => content.ToPlainText(40),
+            3 => (string)content.ConvertTo(OutputFormat.PlainText, 40),
+            _ => content.Panel().Pad(1).LineNumbers().ToPlainText(40)
+        };
+        Assert.Contains("caption", plain);
+        Assert.False(PSTextMate.Images.ImagePresentation.HasFailures(source));
+        _ = content.ToDocument(40);
+        Assert.True(PSTextMate.Images.ImagePresentation.HasFailures(source));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void PlainText_PreservesAuthoredWhitespaceOutsideImage(int height) {
+        var document = VT.Parse($"  \u001b_Ga=T,f=100,c=2,r={height};AAAA\u001b\\\nnext");
+        Assert.Equal("  \nnext", document.ToPlainText());
+    }
+
+    [Fact]
+    public void PlainText_PreservesIndependentRowsBesideComposedImage() {
+        var image = TextContent.FromAnsi("\u001b_Ga=T,f=100,c=2,r=2;AAAA\u001b\\");
+        var columns = TextContent.Columns(0, new(TextContent.Text("alpha\nbeta"), 5), new(image, 2));
+        Assert.Equal("alpha\nbeta ", columns.ToPlainText(7));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void GraphicsOutput_WritesOriginalPixelsReservesRowsAndRestoresCursorAndModes(bool newline) {

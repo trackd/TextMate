@@ -32,7 +32,7 @@ public static class DocumentPresentation {
     public static HighlightedDocument Prepare(HighlightedDocument document, RendererOptions options = default) {
         ArgumentNullException.ThrowIfNull(document);
         if (document.Content is { } content)
-            return content.Layout(options.Width > 0 ? options.Width : 80).WithLayoutContext(document, options);
+            return content.Layout(options.Width > 0 ? options.Width : 80, options.SuppressImages).WithLayoutContext(document, options);
         if (document.IsPresented)
             return document;
         int width = options.Width > 0 ? options.Width : 80;

@@ -133,10 +133,11 @@ task Test -if (-not $SkipTests) {
     $pesterConfig = New-PesterConfiguration
     # $pesterConfig.Output.Verbosity = 'Detailed'
     $pesterConfig.Run.Path = $folders.TestPath
-    if ($Renderer -notcontains 'Spectre') {
-        # Suites tagged 'Adapter' need the bundled Spectre runtime; every other suite always runs.
-        $pesterConfig.Filter.ExcludeTag = 'Adapter'
-    }
+    $pesterConfig.Filter.ExcludeTag = @(
+        if ($Renderer -notcontains 'Spectre') { 'Adapter'; 'BundledSpectre' }
+        if ($Renderer -notcontains 'Fullscreen' -and $Renderer -notcontains 'XenoAtom') { 'BundledFullscreen' }
+        if ($Renderer -notcontains 'Spectre' -or ($Renderer -notcontains 'Fullscreen' -and $Renderer -notcontains 'XenoAtom')) { 'BothRenderers' }
+    )
     $pesterConfig.Run.Throw = $true
     $pesterConfig.Run.Exit = $false
     $pesterConfig.Run.PassThru = $true

@@ -39,7 +39,7 @@ internal sealed class VTParser {
     /// </summary>
     private int PlaceImage(TerminalImage image, ReadOnlySpan<char> following) {
         int column = _column;
-        _builder.AddImage(_builder.Length, image);
+        _builder.AddImage(_builder.Length, image, syntheticRows: true);
         _builder.AppendRepeated(' ', image.Width, PresentedTextBuilder.Plain);
         for (int row = 1; row < image.Height; row++) {
             _builder.NewLine();

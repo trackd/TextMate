@@ -13,7 +13,7 @@ public static partial class TextRenderer {
             int position = 0;
             while (position < text.Length) {
                 var span = NextPlainImage(document, row, text, position);
-                content |= !text[position..span.Start].IsWhiteSpace();
+                content |= span.Start > position;
                 image |= span.End > span.Start;
                 join |= span.Continues;
                 position = span.End;
@@ -59,12 +59,13 @@ public static partial class TextRenderer {
             if (end <= position || start == end)
                 continue;
             // Continuation rows of captured inline images contain synthetic left padding.
-            if (row > bounds.Row && text[..start].IsWhiteSpace())
+            bool syntheticRows = document.Images.Span[index].HasSyntheticRows;
+            if (syntheticRows && row > bounds.Row && text[..start].IsWhiteSpace())
                 start = 0;
             start = Math.Max(position, start);
             if (start > from)
                 continue;
-            bool continuation = end == text.Length && row + 1 < bounds.Row + bounds.Height;
+            bool continuation = syntheticRows && end == text.Length && row + 1 < bounds.Row + bounds.Height;
             if (start < from) {
                 from = start;
                 to = end;

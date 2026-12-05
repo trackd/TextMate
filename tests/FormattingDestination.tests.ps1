@@ -2,6 +2,8 @@ BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '../output/TextMate.psd1') -ErrorAction Stop
     $probe = [PSTextMate.Rendering.OutputRenderer].Assembly.GetType('PSTextMate.Utilities.PowerShellOutput').
         GetMethod('IsHostOutput', [Reflection.BindingFlags]'Static,NonPublic').CreateDelegate([Func[bool]])
+    $consoleProbe = [PSTextMate.Rendering.OutputRenderer].Assembly.GetType('PSTextMate.Utilities.PowerShellOutput').
+        GetMethod('IsConsoleOutput', [Reflection.BindingFlags]'Static,NonPublic').CreateDelegate([Func[bool]])
     $formatFile = Join-Path $TestDrive 'Sink.format.ps1xml'
     @'
 <Configuration><ViewDefinitions><View><Name>TextMateSinkProbe</Name>
@@ -14,7 +16,8 @@ $_.Results.Add($_.Probe.Invoke()); $_.Text
     if (-not ('TextMateWidthHost' -as [type])) {
         Add-Type -Path (Join-Path $PSScriptRoot 'ConsoleWidthHost.cs')
     }
-    $runspace = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace([TextMateWidthHost]::new())
+    $widthHost = [TextMateWidthHost]::new()
+    $runspace = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace($widthHost)
     $runspace.Open()
     $pipeline = [PowerShell]::Create()
     $pipeline.Runspace = $runspace
@@ -61,5 +64,38 @@ Describe 'Formatting destination' {
             $captured | Should -Match 'after'
             $captured | Should -Not -Match ([regex]::Escape("`e_G"))
         }
+    }
+
+    It 'Keeps upstream string capture when a pipeline ends at the host' {
+        $results = [Collections.Generic.List[bool]]::new()
+        $value = [pscustomobject]@{ PSTypeName = 'TextMate.SinkProbe'; Text = 'content'; Probe = $probe; Results = $results }
+        $runspace.SessionStateProxy.SetVariable('value', $value)
+        $null = $pipeline.AddScript('$value | Out-String | Tee-Object -Variable captured | Out-Host; $captured')
+        $captured = $pipeline.Invoke()
+        $pipeline.Commands.Clear()
+        $pipeline.HadErrors | Should -BeFalse
+        $results.Count | Should -Be 1
+        $results[0] | Should -BeFalse
+        $captured[0].ToString() | Should -Match 'content'
+    }
+
+    It 'Keeps custom host output away from process stdout' {
+        $results = [Collections.Generic.List[bool]]::new()
+        $value = [pscustomobject]@{ PSTypeName = 'TextMate.SinkProbe'; Text = 'content'; Probe = $consoleProbe; Results = $results }
+        $runspace.SessionStateProxy.SetVariable('value', $value)
+        $null = $pipeline.AddScript('$value | Out-Default')
+        $null = $pipeline.Invoke()
+        $pipeline.Commands.Clear()
+        $pipeline.HadErrors | Should -BeFalse
+        $results.Count | Should -Be 1
+        $results[0] | Should -BeFalse
+        $moduleFile = Join-Path $PSScriptRoot '../output/TextMate.psd1'
+        $null = $pipeline.AddScript('param($moduleFile) Import-Module $moduleFile; $packet="`e_Ga=T,f=100,c=2,r=2;AAAA`e\"; [PSTextMate.Terminal.VT]::Parse("before${packet}after") | Out-Default').AddArgument($moduleFile)
+        $null = $pipeline.Invoke()
+        $pipeline.Commands.Clear()
+        $pipeline.HadErrors | Should -BeFalse
+        $widthHost.Output | Should -Match 'before'
+        $widthHost.Output | Should -Match 'after'
+        $widthHost.Output | Should -Not -Match ([regex]::Escape("`e_G"))
     }
 }

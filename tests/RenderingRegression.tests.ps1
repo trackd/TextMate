@@ -119,32 +119,34 @@ Describe 'Rendering regressions' {
         Join-Path $PSScriptRoot '../output/lib/renderers' | Should -Not -Exist
     }
 
-    It 'Bundles <Format> without consumer modules' -Tag 'Adapter' -TestCases @(
-        @{ Format = 'Spectre'; Type = 'PSTextMate.Spectre.TextMateRenderable' }
-        @{ Format = 'Fullscreen'; Type = 'PSTextMate.XenoAtom.TextMateVisual' }
-    ) {
-        param($Format, $Type)
-        $check = {
-            param($moduleFile, $format)
-            $ErrorActionPreference = 'Stop'
-            $env:PSModulePath = Join-Path $PSHOME 'Modules'
-            Import-Module $moduleFile
-            $document = 'Write-Output 42' | Format-TextMate
-            $loadedBefore = @([AppDomain]::CurrentDomain.GetAssemblies() |
-                Where-Object { $_.GetName().Name -match '^(Spectre|XenoAtom)\.' }).Count
-            $value = $document.ConvertTo($format)
-            [pscustomobject]@{
-                Type = $value.GetType().FullName
-                LoadedBefore = $loadedBefore
-                ConsumerModules = @(Get-Module PwshSpectreConsole,fullscreen).Count
-            } | ConvertTo-Json -Compress
+    foreach ($case in @(
+        @{ Format = 'Spectre'; Type = 'PSTextMate.Spectre.TextMateRenderable'; RuntimeTag = 'BundledSpectre' }
+        @{ Format = 'Fullscreen'; Type = 'PSTextMate.XenoAtom.TextMateVisual'; RuntimeTag = 'BundledFullscreen' }
+    )) {
+        It 'Bundles <Format> without consumer modules' -Tag $case.RuntimeTag -ForEach $case {
+            param($Format, $Type)
+            $check = {
+                param($moduleFile, $format)
+                $ErrorActionPreference = 'Stop'
+                $env:PSModulePath = Join-Path $PSHOME 'Modules'
+                Import-Module $moduleFile
+                $document = 'Write-Output 42' | Format-TextMate
+                $loadedBefore = @([AppDomain]::CurrentDomain.GetAssemblies() |
+                    Where-Object { $_.GetName().Name -match '^(Spectre|XenoAtom)\.' }).Count
+                $value = $document.ConvertTo($format)
+                [pscustomobject]@{
+                    Type = $value.GetType().FullName
+                    LoadedBefore = $loadedBefore
+                    ConsumerModules = @(Get-Module PwshSpectreConsole,fullscreen).Count
+                } | ConvertTo-Json -Compress
+            }
+            $moduleFile = Join-Path $PSScriptRoot '../output/TextMate.psd1'
+            $result = (& (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile,$Format) | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.Type | Should -BeExactly $Type
+            $result.LoadedBefore | Should -Be 0
+            $result.ConsumerModules | Should -Be 0
         }
-        $moduleFile = Join-Path $PSScriptRoot '../output/TextMate.psd1'
-        $result = (& (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile,$Format) | ConvertFrom-Json
-        $LASTEXITCODE | Should -Be 0
-        $result.Type | Should -BeExactly $Type
-        $result.LoadedBefore | Should -Be 0
-        $result.ConsumerModules | Should -Be 0
     }
 
     It 'Omits loose metadata and embeds complete third-party licenses' {
