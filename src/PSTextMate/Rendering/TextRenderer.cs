@@ -66,10 +66,12 @@ public static partial class TextRenderer {
         }
     }
 
-    /// <summary>The formatter triggers raw rendering for terminal images; returned text contains no image packets.</summary>
-    public static string Format(HighlightedDocument document) => Format(document,
-        TerminalFrameWriter.ConsoleOutput, graphics: !document.Images.IsEmpty
-            && !Console.IsOutputRedirected && PowerShellOutput.IsConsoleOutput());
+    /// <summary>Formats text without terminal side effects.</summary>
+    public static string Format(HighlightedDocument document) => FormatText(document,
+        PSStyle.Instance.OutputRendering != OutputRendering.PlainText);
+
+    internal static string Format(HighlightedDocument document, bool terminalGraphics) => Format(document,
+        TerminalFrameWriter.ConsoleOutput, graphics: terminalGraphics && !Console.IsOutputRedirected);
 
     internal static string Format(HighlightedDocument document, TextWriter output, bool graphics) {
         bool ansi = PSStyle.Instance.OutputRendering != OutputRendering.PlainText;

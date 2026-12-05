@@ -98,14 +98,17 @@ public static class OutputRenderer {
     /// PowerShell formatting entry point. Like a Spectre renderable, the document is laid out at the width
     /// available when it is displayed; an explicit -Width only caps that width.
     /// </summary>
-    public static string Format(object value, int availableWidth) {
+    public static string Format(object value, int availableWidth) => Format(value, availableWidth, terminalGraphics: false);
+
+    /// <summary>Allows the host formatter to render terminal graphics directly, outside PowerShell's text wrapping.</summary>
+    public static string Format(object value, int availableWidth, bool terminalGraphics) {
         ArgumentOutOfRangeException.ThrowIfLessThan(availableWidth, 1);
         while (value is PSObject wrapper)
             value = wrapper.BaseObject;
         if (value is TextContent content)
-            return TextRenderer.Format(content.Layout(availableWidth));
+            return TextRenderer.Format(content.Layout(availableWidth), terminalGraphics);
         return TryGetDocument(value, out HighlightedDocument? document)
-            ? TextRenderer.Format(LayoutForDisplay(document!, availableWidth))
+            ? TextRenderer.Format(LayoutForDisplay(document!, availableWidth), terminalGraphics)
             : value.ToString() ?? string.Empty;
     }
 

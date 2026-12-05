@@ -76,6 +76,8 @@ Captured output retains colors, links and supported inline images. The pager is 
 
 Native, PlainText and HTML need no UI module. For Spectre and Fullscreen output, TextMate uses an installed `PwshSpectreConsole` or `fullscreen` module. A source build can also bundle the corresponding UI runtime; see [building](../../CONTRIBUTING.md#building).
 
+Native images render automatically in the console through the type formatter. Capturing that native image display with `Out-String` or `Out-File` is unsupported. Use `-OutputFormat PlainText`, `ToPlainText(width)`, or `ToHtml(width)` to export strings for files or downstream processing.
+
 ```powershell
 Import-Module PwshSpectreConsole
 Format-PowerShell 'Write-Output 42' -OutputFormat Spectre |
