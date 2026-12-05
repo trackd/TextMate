@@ -52,7 +52,7 @@ internal sealed class TextMateRenderable : IRenderable, ITextMateOutput {
     }
 
     /// <summary>The styled text as PowerShell would display it.</summary>
-    public override string ToString() => OutputRenderer.Format(this);
+    public override string ToString() => Document.ToAnsi();
 
     public Measurement Measure(RenderOptions options, int maxWidth) {
         HighlightedDocument document = _view.Layout(Math.Max(1, maxWidth));

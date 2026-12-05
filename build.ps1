@@ -54,8 +54,15 @@ $restore = {
         if (Get-Module -ListAvailable -FullyQualifiedName $module) { continue }
         $version = "[$($module.ModuleVersion),)"
         $null = New-Item -ItemType Directory -Path $modulePath -Force
-        Save-PSResource -Name $module.ModuleName -Version $version -Path $modulePath `
-            -Repository pwsh.gallery, PSGallery -TrustRepository -Quiet -ErrorAction Stop
+        try {
+            Save-PSResource -Name $module.ModuleName -Version $version -Path $modulePath `
+                -Repository pwsh.gallery -TrustRepository -Quiet -ErrorAction Stop
+        }
+        catch {
+            Write-Verbose "Mirror restore failed for $($module.ModuleName): $_. Trying PSGallery."
+            Save-PSResource -Name $module.ModuleName -Version $version -Path $modulePath `
+                -Repository PSGallery -TrustRepository -Quiet -ErrorAction Stop
+        }
     }
 }
 & $powerShellPath -NoProfile -NonInteractive -Command $restore -args $moduleSpecifications, $modulePath

@@ -37,6 +37,17 @@ public sealed class TerminalImageOutputTests {
         Assert.Equal("leftright\nnext", document.ToPlainText());
     }
 
+    [Theory]
+    [InlineData("\n", 1)]
+    [InlineData("\n", 3)]
+    [InlineData("\r\n", 2)]
+    [InlineData("\r\n", 3)]
+    public void PlainText_PreservesAuthoredSeparatorAfterInlineImage(string newline, int height) {
+        var document = VT.Parse($"left\u001b_Ga=T,f=100,c=2,r={height};AAAA\u001b\\" + newline + "next");
+        // Captured terminal documents normalize both LF and CR LF to LF.
+        Assert.Equal("left\nnext", document.ToPlainText());
+    }
+
     [Fact]
     public void PlainText_PreservesRealBlankLinesOutsideImageFootprints() {
         var document = VT.Parse("before\n\n\u001b_Ga=T,f=100,c=2,r=3;AAAA\u001b\\\n\nafter");

@@ -5,6 +5,7 @@ public static partial class TextRenderer {
         ReadOnlySpan<HighlightedLine> lines = document.Lines.Span;
         int first = Math.Clamp(startLine, 0, lines.Length);
         int last = first + Math.Min(Math.Max(0, count), lines.Length - first);
+        bool inline = false;
         for (int row = first; row < last; row++) {
             HighlightedLine line = lines[row];
             ReadOnlySpan<char> text = document.Text.AsSpan(line.Start, line.Length);
@@ -18,8 +19,15 @@ public static partial class TextRenderer {
                 position = span.End;
             }
             // Only discard rows belonging to an image; authored blank lines remain intact.
-            if (image && !content)
+            if (image && !content) {
+                if (inline && !join) {
+                    int end = line.Start + line.Length;
+                    int next = row + 1 < lines.Length ? lines[row + 1].Start : document.Text.Length;
+                    writer.Write(document.Text.AsSpan(end, next - end));
+                    inline = false;
+                }
                 continue;
+            }
             if (document.ShowLineNumbers)
                 LineNumberGutter.Write(writer, document.GetLineNumber(row), document.LineNumberTotal);
             position = 0;
@@ -33,6 +41,7 @@ public static partial class TextRenderer {
                 int next = row + 1 < lines.Length ? lines[row + 1].Start : document.Text.Length;
                 writer.Write(document.Text.AsSpan(end, next - end));
             }
+            inline = join;
         }
     }
 

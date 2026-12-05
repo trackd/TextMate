@@ -46,13 +46,16 @@ internal sealed class VTParser {
             _builder.AppendRepeated(' ', column + image.Width, PresentedTextBuilder.Plain);
         }
         _column = column + image.Width;
-        // Some encoders follow a placement with CR LF per image row so the cursor ends below it; those rows are reserved.
+        // Recognize a complete encoder row-advance sequence with its final cursor reset.
+        // A partial sequence or ordinary CR LF after an inline image is authored text.
         int skipped = 0;
         for (int row = 1; row < image.Height && following[skipped..].StartsWith("\r\n", StringComparison.Ordinal); row++)
             skipped += 2;
-        if (skipped > 0 && following[skipped..].StartsWith("\r", StringComparison.Ordinal) && !following[skipped..].StartsWith("\r\n", StringComparison.Ordinal))
-            skipped++;
-        return skipped;
+        if (skipped > 0 && skipped == (image.Height - 1) * 2
+            && following[skipped..].StartsWith("\r", StringComparison.Ordinal)
+            && !following[skipped..].StartsWith("\r\n", StringComparison.Ordinal))
+            return skipped + 1;
+        return 0;
     }
 
     internal void Append(HighlightedDocument document) {
