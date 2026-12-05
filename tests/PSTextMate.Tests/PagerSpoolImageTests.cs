@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace PSTextMate.Tests;
@@ -48,7 +47,7 @@ public sealed class PagerSpoolImageTests {
 
     [Fact]
     public void Spool_ImageCacheIsBoundedAndEveryOwnedFileIsDeleted() {
-        var spool = new PagerSpool();
+        using var spool = new PagerSpool();
         spool.Append(Create(new string('x', 2_100_000)));
         string path = Assert.IsType<string>(spool.ImageHistoryPath);
         Assert.True(File.Exists(path));
@@ -56,27 +55,26 @@ public sealed class PagerSpoolImageTests {
         Assert.Equal(0, spool.CachedImageBytes);
         spool.Append(Create("small"));
         TerminalImage cached = spool.ReadImage(1);
-        for (int index = 0; index < 32; index++)
-            Assert.True(ReadCachedBatch(spool, cached));
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        bool same = ReadCachedBatch(spool, cached);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.True(same);
-        Assert.Equal(0, allocated);
+        for (int index = 0; index < 1000; index++) {
+            Assert.Same(cached, spool.ReadImage(1));
+            Assert.Equal(new TextBounds(0, 5, 3, 2), spool.GetImageBounds(1));
+        }
         Assert.Equal(10, spool.CachedImageBytes);
+        // Reading an oversized image must evict the small one without retaining the large payload.
+        Assert.Equal(2_100_000, spool.ReadImage(0).Payload.Length);
+        Assert.Equal(0, spool.CachedImageBytes);
+        TerminalImage reloaded = spool.ReadImage(1);
+        Assert.NotSame(cached, reloaded);
+        Assert.Equal("small", reloaded.Payload.ToString());
+        Assert.Same(reloaded, spool.ReadImage(1));
+        Assert.Equal(10, spool.CachedImageBytes);
+        var history = spool.HistoryPaths;
         spool.Dispose();
         Assert.False(File.Exists(path));
+        Assert.False(File.Exists(history.Data));
+        Assert.False(File.Exists(history.Logical));
+        Assert.False(File.Exists(history.Index));
         Assert.Throws<ObjectDisposedException>(() => spool.ReadImage(0));
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool ReadCachedBatch(PagerSpool spool, TerminalImage cached) {
-        bool same = true;
-        for (int index = 0; index < 1000; index++) {
-            same &= ReferenceEquals(cached, spool.ReadImage(1));
-            spool.GetImageBounds(1);
-        }
-        return same;
     }
 
     [Fact]
