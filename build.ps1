@@ -22,29 +22,39 @@ $requiredModules = @{
 }
 $modulePath = Join-Path $PSScriptRoot '.tools' 'Modules'
 $env:PSModulePath = $modulePath + [IO.Path]::PathSeparator + $env:PSModulePath
-# PowerShell 7.6 includes PSResourceGet; use it to restore the pinned build tools.
-Import-Module Microsoft.PowerShell.PSResourceGet -ErrorAction Stop
-$mirror = Get-PSResourceRepository -Name pwsh.gallery -ErrorAction SilentlyContinue
-if (-not $mirror) {
-    Register-PSResourceRepository -Name pwsh.gallery -Uri 'https://pwsh.gallery/index.json' -Priority 1 -Trusted
+# Restore in a separate process: its bundled PSResourceGet may differ from the pinned runtime.
+$powerShellPath = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
+$restore = {
+    param($requiredModules, $modulePath)
+    $ErrorActionPreference = 'Stop'
+    # PowerShell 7.6 includes PSResourceGet; use it to restore the pinned build tools.
+    Import-Module Microsoft.PowerShell.PSResourceGet -ErrorAction Stop
+    $mirror = Get-PSResourceRepository -Name pwsh.gallery -ErrorAction SilentlyContinue
+    if (-not $mirror) {
+        Register-PSResourceRepository -Name pwsh.gallery -Uri 'https://pwsh.gallery/index.json' -Priority 1 -Trusted
+    }
+    elseif ($mirror.Uri -ne [uri]'https://pwsh.gallery/index.json') {
+        throw 'The pwsh.gallery repository must use https://pwsh.gallery/index.json.'
+    }
+    elseif ($mirror.Priority -ne 1 -or -not $mirror.Trusted) {
+        Set-PSResourceRepository -Name pwsh.gallery -Priority 1 -Trusted
+    }
+    if (-not (Get-PSResourceRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
+        Register-PSResourceRepository -PSGallery -Priority 50
+    }
+    foreach ($module in $requiredModules.GetEnumerator()) {
+        if (Get-Module -ListAvailable -FullyQualifiedName @{
+            ModuleName = $module.Key
+            RequiredVersion = $module.Value
+        }) { continue }
+        $null = New-Item -ItemType Directory -Path $modulePath -Force
+        Save-PSResource -Name $module.Key -Version "[$($module.Value)]" -Path $modulePath `
+            -Repository pwsh.gallery, PSGallery -TrustRepository -Quiet -ErrorAction Stop
+    }
 }
-elseif ($mirror.Uri -ne [uri]'https://pwsh.gallery/index.json') {
-    throw 'The pwsh.gallery repository must use https://pwsh.gallery/index.json.'
-}
-elseif ($mirror.Priority -ne 1 -or -not $mirror.Trusted) {
-    Set-PSResourceRepository -Name pwsh.gallery -Priority 1 -Trusted
-}
-if (-not (Get-PSResourceRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
-    Register-PSResourceRepository -PSGallery -Priority 50
-}
-foreach ($module in $requiredModules.GetEnumerator()) {
-    if (Get-Module -ListAvailable -FullyQualifiedName @{
-        ModuleName = $module.Key
-        RequiredVersion = $module.Value
-    }) { continue }
-    $null = New-Item -ItemType Directory -Path $modulePath -Force
-    Save-PSResource -Name $module.Key -Version "[$($module.Value)]" -Path $modulePath `
-        -Repository pwsh.gallery, PSGallery -TrustRepository -Quiet -ErrorAction Stop
+& $powerShellPath -NoProfile -NonInteractive -Command $restore -args $requiredModules, $modulePath
+if ($LASTEXITCODE -ne 0) {
+    throw "Build dependency restore failed with exit code $LASTEXITCODE."
 }
 $moduleImports = @(
     foreach ($module in $requiredModules.GetEnumerator()) {
@@ -94,6 +104,5 @@ $worker = {
     Invoke-Build @parameters
     if ($buildResult.Error) { exit 1 }
 }
-$powerShellPath = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
 & $powerShellPath -NoProfile -Command $worker -args $buildParameters, $moduleImports
 exit $LASTEXITCODE
