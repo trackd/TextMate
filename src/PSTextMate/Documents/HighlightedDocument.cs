@@ -118,7 +118,7 @@ public sealed class HighlightedDocument {
     public object ConvertTo(OutputFormat format) => OutputRenderer.Render(this, format);
     public object ConvertTo(OutputFormat format, int width) {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
-        var options = new RendererOptions(Width: width);
+        var options = new RendererOptions(Width: width) { SuppressImages = format == OutputFormat.PlainText };
         return OutputRenderer.Render(new TextMateView(this, options).Layout(width), format, options);
     }
     public HighlightedDocument ToDocument() => (HighlightedDocument)OutputRenderer.Render(this, OutputFormat.Native);
@@ -131,14 +131,14 @@ public sealed class HighlightedDocument {
     public string ToHtml() => HtmlRenderer.Format(this);
     public string ToHtml(int width) => HtmlRenderer.Format(PrepareExport(width));
 
-    private HighlightedDocument PrepareExport(int width) {
+    private HighlightedDocument PrepareExport(int width, bool suppressImages = false) {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
-        return new TextMateView(this, new RendererOptions(Width: width)).Layout(width);
+        return new TextMateView(this, new RendererOptions(Width: width) { SuppressImages = suppressImages }).Layout(width);
     }
 
     public void WriteHtml(TextWriter writer) => HtmlRenderer.Write(this, writer);
     public string ToPlainText() => TextRenderer.FormatText(this, ansi: false);
-    public string ToPlainText(int width) => TextRenderer.FormatText(PrepareExport(width), ansi: false);
+    public string ToPlainText(int width) => TextRenderer.FormatText(PrepareExport(width, suppressImages: true), ansi: false);
 
     /// <summary>Exports styled ANSI text; false returns the original, unrendered source.</summary>
     public string ToString(bool styled) => styled ? ToAnsi() : Source;

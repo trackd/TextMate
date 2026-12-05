@@ -5,13 +5,15 @@ On Linux and macOS, use `pwsh` in place of `pwsh.exe`.
 
 ## Building
 
-Prepare the pinned build tools, build the module and import the result:
+Prepare the build tools (including Pester 6.3.0 or newer), build the module and import the result:
 
 ```powershell
 pwsh.exe -NoProfile -File ./.github/Initialize-Build.ps1
 pwsh.exe -NoProfile -File ./build.ps1 -Task BuildModule
 Import-Module ./output/TextMate.psd1
 ```
+
+`build.ps1` defines minimum tool versions and selects the newest compatible installed versions. PowerShell's built-in PSResourceGet saves missing tools into the ignored `.tools/Modules` directory, preferring `pwsh.gallery` with PSGallery as a fallback. Bootstrap registers the repositories as needed, but does not install into user module directories or change profiles.
 
 The default package includes the core and native adapters, but does not bundle their UI frameworks. Native output can use an installed `PwshSpectreConsole` or `fullscreen` module. To bundle UI runtimes in a source build:
 
@@ -42,8 +44,8 @@ For a pull request, add relevant regression tests and update command help or gui
 | --- | --- |
 | `src/PSTextMate` | Highlighting, Markdown, images, shared layout, terminal output and pager. |
 | `src/PSTextMate.ALC` | PowerShell assembly-loading entry point. |
-| `src/PSTextMate.Spectre` | Native Spectre adapter. |
-| `src/PSTextMate.XenoAtom` | Native Fullscreen/XenoAtom adapter. |
+| `src/PSTextMate/Rendering/Spectre` | Native Spectre rendering. |
+| `src/PSTextMate/Rendering/XenoAtom` | Native Fullscreen/XenoAtom rendering. |
 | `Module` | PowerShell manifest, loader and formatting definitions. |
 | `tests` | .NET and PowerShell regression tests. |
 
@@ -59,4 +61,6 @@ Both workflows stamp the manifest and assembly version, run the full build/test 
 
 The managed highlighting engine uses [Tint](https://github.com/sebastienros/tint), [GregsEx](https://github.com/sebastienros/gregsex), and Tint's grammars and themes. Markdown uses the signed Markdig assembly supplied by PowerShell. Image conversion can use the optional [Sixel module](https://github.com/trackd/Sixel); TextMate ships no image codecs.
 
-Native adapters compile against Spectre.Console and XenoAtom.Terminal.UI. Their runtimes belong to the consuming application unless explicitly bundled with `-Renderer`.
+The main project compiles against Spectre.Console and XenoAtom.Terminal.UI. Their runtimes come from the consuming PowerShell modules unless explicitly bundled with `-Renderer`. UI implementation types stay internal so importing TextMate or using built-in output does not load either framework. Restart PowerShell after replacing a loaded UI runtime.
+
+Module packaging removes debug symbols and dependency JSON from `lib`; the custom loader resolves assemblies directly. License sources stay in the repository and are embedded in the main DLL, with no loose notices file in the installed module.

@@ -27,12 +27,12 @@ public static class DocumentPresentation {
     }
 
     public static HighlightedDocument? Image(HighlightedDocument document, string source, RendererOptions options) =>
-        Images.Value?.Render(document, source, options.BaseDirectory, options.Width > 0 ? options.Width : 80, options.Height);
+        options.SuppressImages ? null : Images.Value.Render(document, source, options.BaseDirectory, options.Width > 0 ? options.Width : 80, options.Height);
 
     public static HighlightedDocument Prepare(HighlightedDocument document, RendererOptions options = default) {
         ArgumentNullException.ThrowIfNull(document);
         if (document.Content is { } content)
-            return content.Layout(options.Width > 0 ? options.Width : 80).WithLayoutContext(document, options);
+            return content.Layout(options.Width > 0 ? options.Width : 80, options.SuppressImages).WithLayoutContext(document, options);
         if (document.IsPresented)
             return document;
         int width = options.Width > 0 ? options.Width : 80;
@@ -40,8 +40,9 @@ public static class DocumentPresentation {
             throw new ArgumentOutOfRangeException(nameof(options), "Presentation width must be positive.");
         bool markdown = document.Language == "markdown" && !options.Alternate;
         DocumentLayout layout = Layouts.GetValue(document, static _ => new());
-        TerminalGraphics graphics = markdown ? GetTerminalGraphics() : default;
-        int height = markdown ? options.Height > 0 ? options.Height : !Console.IsOutputRedirected ? Math.Max(1, Console.WindowHeight - 2) : 30 : 0;
+        bool imageLayout = markdown && !options.SuppressImages;
+        TerminalGraphics graphics = imageLayout ? GetTerminalGraphics() : default;
+        int height = imageLayout ? options.Height > 0 ? options.Height : !Console.IsOutputRedirected ? Math.Max(1, Console.WindowHeight - 2) : 30 : 0;
         lock (layout) {
             if (layout.Document is not null && layout.Options == options && layout.Graphics == graphics && layout.Height == height
                 && (!markdown || !PSTextMate.Images.ImagePresentation.HasFailures(document)))

@@ -4,7 +4,7 @@ BeforeAll {
     }
 }
 
-Describe 'Output format presentation parity' -Tag 'Adapter' {
+Describe 'Output format presentation parity' -Tag 'Adapter','BothRenderers' {
     It 'Returns destination types and retains a document only for Native' {
         $document = 'Write-Output 42' | Format-PowerShell -OutputFormat Native
         $document | Should -BeOfType ([PSTextMate.Documents.HighlightedDocument])

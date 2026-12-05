@@ -15,6 +15,8 @@ public sealed class TextMateView : ITextRenderable {
         _options = document.LayoutSource is null ? options : document.LayoutOptions;
         if (options.Width > 0)
             _options = _options with { Width = options.Width, ConstrainWidth = options.ConstrainWidth ?? _options.ConstrainWidth };
+        if (options.SuppressImages)
+            _options = _options with { SuppressImages = true };
     }
 
     public HighlightedDocument Layout(int width) => Layout(width, _options.Height);

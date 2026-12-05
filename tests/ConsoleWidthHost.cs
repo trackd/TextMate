@@ -9,6 +9,7 @@ using System.Security;
 // Width tests must not resize an inherited real console, even from a child process.
 public sealed class TextMateWidthHost : PSHost {
     private readonly WidthUI _ui = new();
+    public string Output => _ui.Output.ToString();
     public void SetWidth(int width) => _ui.Raw.WindowSize = new Size(width, 40);
     public override PSHostUserInterface UI => _ui;
     public override string Name => "TextMate isolated width host";
@@ -29,18 +30,19 @@ public sealed class TextMateWidthHost : PSHost {
     }
 
     private sealed class WidthUI : PSHostUserInterface {
+        internal System.Text.StringBuilder Output { get; } = new();
         internal WidthRawUI Raw { get; } = new();
         public override PSHostRawUserInterface RawUI => Raw;
         public override string ReadLine() => throw new NotSupportedException();
         public override SecureString ReadLineAsSecureString() => throw new NotSupportedException();
         public override void Write(string value) {
-
+            Output.Append(value);
         }
         public override void Write(ConsoleColor foregroundColor, ConsoleColor backgroundColor, string value) {
-
+            Output.Append(value);
         }
         public override void WriteLine(string value) {
-
+            Output.AppendLine(value);
         }
         public override void WriteErrorLine(string value) {
 

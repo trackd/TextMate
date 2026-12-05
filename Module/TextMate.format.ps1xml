@@ -15,8 +15,9 @@
               <ExpressionBinding>
                 <ScriptBlock>
                   $availableWidth = 80
-                  try { $availableWidth = [Math]::Max(1, $Host.UI.RawUI.WindowSize.Width) } catch { }
-                  [PSTextMate.Rendering.OutputRenderer]::Format($_, $availableWidth)
+                  try { $availableWidth = [Math]::Max(1, $Host.UI.RawUI.WindowSize.Width - 1) } catch { }
+                  $terminalGraphics = $Host.UI.SupportsVirtualTerminal -or $Host.Name -eq 'ConsoleHost'
+                  [PSTextMate.Rendering.OutputRenderer]::Format($_, $availableWidth, $terminalGraphics)
                 </ScriptBlock>
               </ExpressionBinding>
             </CustomItem>

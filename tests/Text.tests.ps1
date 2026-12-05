@@ -423,21 +423,17 @@ Export-ModuleMember -Function ConvertTo-Sixel
         $result.Text | Should -BeExactly 'Host parser'
     }
 
-    It 'Keeps built-in output usable with renderer directories physically absent' {
+    It 'Keeps built-in output usable with both UI frameworks physically absent' {
         $moduleCopy = Join-Path $TestDrive 'core-module'
         $null = New-Item -Path $moduleCopy -ItemType Directory
         Copy-Item (Join-Path $PSScriptRoot '..' 'output' '*') -Destination $moduleCopy -Recurse
-        $rendererPath = Join-Path $moduleCopy 'lib' 'renderers'
-        if (Test-Path -LiteralPath $rendererPath) {
-            $resolved = [System.IO.Path]::GetFullPath($rendererPath)
-            if (-not $resolved.StartsWith([System.IO.Path]::GetFullPath($TestDrive), [StringComparison]::OrdinalIgnoreCase)) {
-                throw 'Renderer removal path is outside TestDrive.'
-            }
-            Remove-Item -LiteralPath $resolved -Recurse -Force
-        }
+        Get-ChildItem (Join-Path $moduleCopy 'lib') -File -Filter '*.dll' |
+            Where-Object Name -Match '^(Spectre|XenoAtom|Wcwidth)\.' |
+            Remove-Item -Force
         $check = {
             param($moduleFile)
             $ErrorActionPreference = 'Stop'
+            $env:PSModulePath = Join-Path $PSHOME 'Modules'
             Import-Module $moduleFile
             ('Write-Output 1' | Format-PowerShell).Source
             try {
@@ -445,7 +441,7 @@ Export-ModuleMember -Function ConvertTo-Sixel
                 throw 'Missing renderer was accepted.'
             }
             catch {
-                if ($_.Exception.Message -notlike '*optional Spectre renderer is not installed*') { throw }
+                if ($_.Exception.Message -notlike '*Spectre output requires Spectre.Console*') { throw }
             }
             exit 0
         }
@@ -466,9 +462,18 @@ Export-ModuleMember -Function ConvertTo-Sixel
 
     It 'Excludes parked diagram types and APIs from the built module' {
         $assembly = [PSTextMate.Documents.HighlightedDocument].Assembly
-        foreach ($name in @('DiagramScene', 'DiagramRaster', 'MermaidParser', 'FlowchartLayout')) {
-            $assembly.GetTypes().Where({ $_.Name -eq $name }) | Should -BeNullOrEmpty
+        # Inspect all type names without resolving optional UI base classes/interfaces.
+        $pe = [Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($assembly.Location))
+        try {
+            $metadata = [Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+            $names = foreach ($handle in $metadata.TypeDefinitions) {
+                $metadata.GetString($metadata.GetTypeDefinition($handle).Name)
+            }
+            foreach ($name in @('DiagramScene', 'DiagramRaster', 'MermaidParser', 'FlowchartLayout')) {
+                $names | Should -Not -Contain $name
+            }
         }
+        finally { $pe.Dispose() }
         [PSTextMate.Documents.HighlightedDocument].GetProperty('Diagrams') | Should -BeNullOrEmpty
         [PSTextMate.Rendering.DocumentPresentation].GetMethod('ParseMermaid') | Should -BeNullOrEmpty
         [PSTextMate.Rendering.OutputRenderer].GetMethod('WriteSixel') | Should -BeNullOrEmpty

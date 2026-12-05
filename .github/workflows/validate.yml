@@ -65,7 +65,7 @@ jobs:
         if: inputs.version != '' && matrix.os == 'ubuntu-latest' && matrix.renderers == 'Text'
         run: |
           $ErrorActionPreference = 'Stop'
-          Import-Module Microsoft.PowerShell.PSResourceGet -MinimumVersion 1.1.0
+          . ./build.ps1 -RestoreDependencies
           New-Item ./artifacts -ItemType Directory -Force | Out-Null
           Compress-PSResource -Path ./output -DestinationPath ./artifacts
       - name: Retain release package

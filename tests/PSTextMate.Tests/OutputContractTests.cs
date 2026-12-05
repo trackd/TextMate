@@ -57,7 +57,7 @@ public sealed class OutputContractTests {
     [InlineData("🦊é\u001b_Ga=T,m=1;AAAA\u001b\\\u001b_Gm=0;BBBB\u001b\\")]
     public void PagerTransport_EncodesTheCompleteFrameInOneStreamWrite(string frame) {
         using var output = new CountingStream();
-        PagerTerminal.WriteFrame(output, Encoding.UTF8, frame);
+        TerminalFrameWriter.WriteFrame(output, Encoding.UTF8, frame);
         Assert.Equal(Encoding.UTF8.GetBytes(frame), output.ToArray());
         Assert.Equal(1, output.Writes);
     }
@@ -74,13 +74,13 @@ public sealed class OutputContractTests {
     public void PagerTransport_ReusesEncodingStorageForLargeWarmFrames() {
         string frame = "\u001b_Ga=T,m=0;" + new string('A', 32768) + "\u001b\\";
         for (int index = 0; index < 100; index++)
-            PagerTerminal.WriteFrame(Stream.Null, Encoding.UTF8, frame);
+            TerminalFrameWriter.WriteFrame(Stream.Null, Encoding.UTF8, frame);
         long start = GC.GetAllocatedBytesForCurrentThread();
         for (int index = 0; index < 100; index++)
-            PagerTerminal.WriteFrame(Stream.Null, Encoding.UTF8, frame);
+            TerminalFrameWriter.WriteFrame(Stream.Null, Encoding.UTF8, frame);
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - start);
         using var output = new CountingStream();
-        PagerTerminal.WriteFrame(output, Encoding.UTF8, frame);
+        TerminalFrameWriter.WriteFrame(output, Encoding.UTF8, frame);
         Assert.Equal(1, output.Writes);
         Assert.Equal(frame, Encoding.UTF8.GetString(output.ToArray()));
     }

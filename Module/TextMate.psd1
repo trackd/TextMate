@@ -37,7 +37,6 @@
             IconUri    = 'https://raw.githubusercontent.com/trackd/TextMate/main/assets/logo.png'
         }
     }
-    HelpInfoURI            = 'https://github.com/trackd/TextMate/tree/main/docs/en-us'
     DscResourcesToExport   = @()
     RequiredAssemblies     = @()
     ModuleList             = @()

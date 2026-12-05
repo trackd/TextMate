@@ -21,6 +21,7 @@ todo.md
 sixlabors.lic
 
 .local/
+.tools/
 TestResults/
 !src/PSTextMate/LICENSE.Fullscreen.txt
 !src/PSTextMate/LICENSE.Unicode.txt

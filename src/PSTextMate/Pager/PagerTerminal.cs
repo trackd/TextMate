@@ -80,20 +80,10 @@ internal sealed class PagerTerminal(TerminalGraphics graphics = default, bool ca
         // Encode the complete frame first and send it through the console stream in one write.
         lock (Console.Out) {
             Console.Out.Flush();
-            WriteFrame(_output, _encoding, text);
+            TerminalFrameWriter.WriteFrame(_output, _encoding, text);
         }
     }
 
-    internal static void WriteFrame(Stream output, Encoding encoding, ReadOnlySpan<char> text) {
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(encoding.GetMaxByteCount(text.Length));
-        try {
-            int written = encoding.GetBytes(text, buffer);
-            output.Write(buffer.AsSpan(0, written));
-        }
-        finally {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
-    }
     public void Flush() => Console.Out.Flush();
     public void Idle() => Thread.Sleep(25);
 }

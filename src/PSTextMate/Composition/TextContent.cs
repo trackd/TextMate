@@ -19,22 +19,25 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     private readonly Lock _layoutGate = new();
     private HighlightedDocument? _layout;
     private int _layoutWidth;
+    private bool _suppressImages;
     private protected TextContent() {
 
     }
     /// <summary>A default-width snapshot; use ToDocument(width) for an explicit width.</summary>
     public HighlightedDocument Document => ToDocument();
-    public HighlightedDocument Layout(int width) {
+    public HighlightedDocument Layout(int width) => Layout(width, suppressImages: false);
+    internal HighlightedDocument Layout(int width, bool suppressImages) {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         lock (_layoutGate) {
-            if (_layout is null || _layoutWidth != width) {
-                _layout = LayoutCore(width);
+            if (_layout is null || _layoutWidth != width || _suppressImages != suppressImages) {
+                _layout = LayoutCore(width, suppressImages);
+                _suppressImages = suppressImages;
                 _layoutWidth = width;
             }
             return _layout;
         }
     }
-    protected abstract HighlightedDocument LayoutCore(int width);
+    protected abstract HighlightedDocument LayoutCore(int width, bool suppressImages);
 
     public static TextContent Text(string text) => Text(text, TextStyle.Plain);
     public static TextContent Text(string text, TextStyle style) {
@@ -60,7 +63,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     }
 
     private sealed class RenderableContent(ITextRenderable renderable) : TextContent {
-        protected override HighlightedDocument LayoutCore(int width) => renderable.Layout(width);
+        protected override HighlightedDocument LayoutCore(int width, bool suppressImages) => renderable.Layout(width);
     }
 
     public static TextContent Rows(params TextContent[] children) {
@@ -112,23 +115,26 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
         return DocumentPresentation.Prepare(source, new RendererOptions(Width: width, ConstrainWidth: false));
     }
     public object ConvertTo(OutputFormat format, int width = 80) =>
+        format == OutputFormat.PlainText ? ToPlainText(width) :
         OutputRenderer.Render(ToDocument(width), format, new RendererOptions(Width: width, ConstrainWidth: false));
     public object ToSpectre(int width = 80) => ConvertTo(OutputFormat.Spectre, width);
     public object ToFullscreen(int width = 80) => ConvertTo(OutputFormat.Fullscreen, width);
     public string ToHtml(int width = 80) => HtmlRenderer.Format(Layout(width));
-    public string ToPlainText(int width = 80) => TextRenderer.FormatText(Layout(width), ansi: false);
-    public void WriteTo(TextWriter writer, int width = 80, bool ansi = true) => Layout(width).WriteTo(writer, ansi);
+    public string ToPlainText(int width = 80) => TextRenderer.FormatText(Layout(width, suppressImages: true), ansi: false);
+    public void WriteTo(TextWriter writer, int width = 80, bool ansi = true) => Layout(width, suppressImages: !ansi).WriteTo(writer, ansi);
 
     private sealed class DocumentContent(HighlightedDocument document) : TextContent {
         private readonly TextMateView _view = new(document);
-        protected override HighlightedDocument LayoutCore(int width) {
-            HighlightedDocument result = _view.Layout(width);
+        private TextMateView? _plainView;
+        protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
+            TextMateView view = suppressImages ? _plainView ??= new(document, new RendererOptions { SuppressImages = true }) : _view;
+            HighlightedDocument result = view.Layout(width);
             return result.ShowLineNumbers ? ContentLayout.Number(result.WithoutLineNumbers(), width, 1, TextStyle.Plain) : result;
         }
     }
 
     private sealed class RuleContent(string title, TextStyle style, TextAlignment alignment) : TextContent {
-        protected override HighlightedDocument LayoutCore(int width) {
+        protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
             ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
             using var normalized = new TerminalTitle(title, stackalloc char[256]);
             ReadOnlySpan<char> safe = normalized.Text;
@@ -148,7 +154,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     }
 
     private sealed class ProgressContent(long completed, long total, TextStyle style) : TextContent {
-        protected override HighlightedDocument LayoutCore(int width) {
+        protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
             ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
             var builder = new PresentedTextBuilder();
             int filled = TextProgress.Filled(width, completed, total);
@@ -159,12 +165,12 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     }
 
     private sealed class RowsContent(TextContent[] children) : TextContent {
-        protected override HighlightedDocument LayoutCore(int width) {
+        protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
             ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
             var builder = new PresentedTextBuilder();
             HighlightedDocument? metadata = null;
             for (int index = 0; index < children.Length; index++) {
-                HighlightedDocument child = children[index].Layout(width);
+                HighlightedDocument child = children[index].Layout(width, suppressImages);
                 metadata ??= child;
                 if (index > 0)
                     builder.NewLine();
@@ -175,7 +181,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     }
 
     private sealed class ColumnsContent(int gap, TextColumn[] columns) : TextContent {
-        protected override HighlightedDocument LayoutCore(int width) {
+        protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
             ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
             if (columns.Length == 0)
                 return SyntaxHighlighter.PlainText(string.Empty).WithIdentityPresentation();
@@ -191,7 +197,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
             for (int index = 0; index < columns.Length; index++) {
                 if (widths[index] == 0)
                     continue;
-                HighlightedDocument child = columns[index].Content.Layout(widths[index]);
+                HighlightedDocument child = columns[index].Content.Layout(widths[index], suppressImages);
                 documents[index] = child;
                 metadata ??= child;
                 height = Math.Max(height, child.LineCount);
@@ -212,8 +218,8 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     }
 
     private sealed class AlignedContent(TextContent child, TextAlignment alignment) : TextContent {
-        protected override HighlightedDocument LayoutCore(int width) {
-            HighlightedDocument document = child.Layout(width);
+        protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
+            HighlightedDocument document = child.Layout(width, suppressImages);
             var builder = new PresentedTextBuilder();
             for (int row = 0; row < document.LineCount; row++) {
                 if (row > 0)
@@ -225,8 +231,8 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     }
 
     private sealed class StyledContent(TextContent child, TextStyle style) : TextContent {
-        protected override HighlightedDocument LayoutCore(int width) {
-            HighlightedDocument document = child.Layout(width);
+        protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
+            HighlightedDocument document = child.Layout(width, suppressImages);
             var builder = new PresentedTextBuilder();
             int cursor = 0;
             foreach (StyledRange range in document.Ranges.Span) {
@@ -242,11 +248,11 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     }
 
     private sealed class PaddingContent(TextContent child, int horizontal, int vertical) : TextContent {
-        protected override HighlightedDocument LayoutCore(int width) {
+        protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
             ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
             int padding = Math.Min(horizontal, width / 2);
             int inner = width - (padding * 2);
-            HighlightedDocument document = child.Layout(Math.Max(1, inner));
+            HighlightedDocument document = child.Layout(Math.Max(1, inner), suppressImages);
             var builder = new PresentedTextBuilder();
             int height = checked(document.LineCount + (vertical * 2));
             for (int row = 0; row < height; row++) {
@@ -261,11 +267,11 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     }
 
     private sealed class NumberedContent(TextContent child, int start, TextStyle style) : TextContent {
-        protected override HighlightedDocument LayoutCore(int width) {
+        protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
             ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
             int reserved = LineNumberGutter.Width(start);
             while (true) {
-                HighlightedDocument document = child.Layout(Math.Max(1, width - reserved));
+                HighlightedDocument document = child.Layout(Math.Max(1, width - reserved), suppressImages);
                 int actual = LineNumberGutter.Width(checked(start + document.LineCount - 1));
                 if (actual <= reserved)
                     return ContentLayout.Number(document, width, start, style);
@@ -275,14 +281,14 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     }
 
     private sealed class PanelContent(TextContent child, PanelOptions options) : TextContent {
-        protected override HighlightedDocument LayoutCore(int width) {
+        protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
             ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
             if (options.Border == PanelBorder.None)
-                return child.Pad(options.HorizontalPadding, options.VerticalPadding).Layout(width);
+                return child.Pad(options.HorizontalPadding, options.VerticalPadding).Layout(width, suppressImages);
             int inner = Math.Max(0, width - 2);
             int padding = Math.Min(options.HorizontalPadding, inner / 2);
             int contentWidth = inner - (padding * 2);
-            HighlightedDocument document = child.Layout(Math.Max(1, contentWidth));
+            HighlightedDocument document = child.Layout(Math.Max(1, contentWidth), suppressImages);
             var builder = new PresentedTextBuilder();
             ContentLayout.Border(builder, width, options.Header, false, options);
             int height = checked(document.LineCount + (options.VerticalPadding * 2));
@@ -315,7 +321,7 @@ internal static class ContentLayout {
         int left = TextGeometry.AlignmentOffset(width, cells, alignment);
         builder.AppendRepeated(' ', left, TextStyle.Plain);
         if (length > 0)
-            builder.AppendSlice(document!, line.Start, length);
+            builder.AppendSlice(document!, line.Start, length, preserveSyntheticRows: false);
         builder.AppendRepeated(' ', width - cells - left, TextStyle.Plain);
     }
 

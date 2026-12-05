@@ -8,7 +8,7 @@ using TextStyle = XenoAtom.Terminal.UI.Styling.TextStyle;
 namespace PSTextMate.XenoAtom;
 
 /// <summary>Direct native XenoAtom styled text, without ANSI conversion or Spectre.</summary>
-public sealed class XenoAtomRenderer : IOutputRenderer {
+internal sealed class XenoAtomRenderer : IOutputRenderer {
     public object Render(HighlightedDocument document, RendererOptions options) =>
         new TextMateVisual(document, options);
 
@@ -94,7 +94,7 @@ public sealed class XenoAtomRenderer : IOutputRenderer {
 }
 
 /// <summary>Native XenoAtom visual which shares TextMate's width-dependent layout.</summary>
-public sealed class TextMateVisual : ContentVisual, ITextMateOutput {
+internal sealed class TextMateVisual : ContentVisual, ITextMateOutput {
     private readonly TextMateView _view;
     private readonly int _preferredWidth;
     public HighlightedDocument Document { get; private set; }
