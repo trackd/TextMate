@@ -4,12 +4,13 @@ BeforeAll {
 
     function Copy-TestConsumerRuntime {
         param([string]$Project, [string]$Destination)
-        $assetsFile = Join-Path $PSScriptRoot '..' 'src' "PSTextMate.$Project" 'obj' 'project.assets.json'
+        $assetsFile = Join-Path $PSScriptRoot '..' 'src' 'PSTextMate' 'obj' 'project.assets.json'
         $assets = Get-Content -LiteralPath $assetsFile -Raw | ConvertFrom-Json -AsHashtable
         $target = $assets.targets['net10.0']
         foreach ($library in $target.Keys) {
-            if ($library -notmatch '^(Spectre\.Console|XenoAtom\.[^/]+)/') { continue }
-            # The adapters compile against their framework without its runtime assets (src/Extension.props), which
+            $pattern = if ($Project -eq 'Spectre') { '^Spectre\.Console/' } else { '^(XenoAtom\.[^/]+|Wcwidth[^/]*)/' }
+            if ($library -notmatch $pattern) { continue }
+            # The adapters compile against their framework without its runtime assets (PSTextMate.csproj), which
             # NuGet records as a _._ placeholder. For these packages the compile assets are the same lib/ assemblies.
             $runtime = @($target[$library].runtime.Keys).Where({ $_ -like '*.dll' })
             $files = if ($runtime) { $runtime } else { @($target[$library].compile.Keys) }
@@ -107,14 +108,61 @@ Describe 'Rendering regressions' {
         $second[0] | Should -Match '^│.*second.*│.*│$'
     }
 
-    It 'Ships optional adapters in the default package' {
-        foreach ($format in @('Spectre', 'XenoAtom')) {
-            Join-Path $PSScriptRoot '..' 'output' 'lib' 'renderers' $format "PSTextMate.$format.dll" |
-                Should -Exist
+    It 'Keeps both renderers in core without separate adapter assemblies' {
+        $assembly = [PSTextMate.Documents.HighlightedDocument].Assembly
+        foreach ($backend in @('Spectre', 'XenoAtom')) {
+            $type = $assembly.GetType("PSTextMate.$backend.${backend}Renderer", $true)
+            $type.Assembly | Should -Be $assembly
+            @(Get-ChildItem (Join-Path $PSScriptRoot '../output/lib') -File -Recurse |
+                Where-Object Name -Like "PSTextMate.$backend.*").Count | Should -Be 0
+        }
+        Join-Path $PSScriptRoot '../output/lib/renderers' | Should -Not -Exist
+    }
+
+    It 'Bundles <Format> without consumer modules' -Tag 'Adapter' -TestCases @(
+        @{ Format = 'Spectre'; Type = 'PSTextMate.Spectre.TextMateRenderable' }
+        @{ Format = 'Fullscreen'; Type = 'PSTextMate.XenoAtom.TextMateVisual' }
+    ) {
+        param($Format, $Type)
+        $check = {
+            param($moduleFile, $format)
+            $ErrorActionPreference = 'Stop'
+            $env:PSModulePath = Join-Path $PSHOME 'Modules'
+            Import-Module $moduleFile
+            $document = 'Write-Output 42' | Format-TextMate
+            $loadedBefore = @([AppDomain]::CurrentDomain.GetAssemblies() |
+                Where-Object { $_.GetName().Name -match '^(Spectre|XenoAtom)\.' }).Count
+            $value = $document.ConvertTo($format)
+            [pscustomobject]@{
+                Type = $value.GetType().FullName
+                LoadedBefore = $loadedBefore
+                ConsumerModules = @(Get-Module PwshSpectreConsole,fullscreen).Count
+            } | ConvertTo-Json -Compress
+        }
+        $moduleFile = Join-Path $PSScriptRoot '../output/TextMate.psd1'
+        $result = (& (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile,$Format) | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.Type | Should -BeExactly $Type
+        $result.LoadedBefore | Should -Be 0
+        $result.ConsumerModules | Should -Be 0
+    }
+
+    It 'Omits loose metadata and embeds complete third-party licenses' {
+        $root = Join-Path $PSScriptRoot '..'
+        $output = Join-Path $root 'output'
+        @(Get-ChildItem (Join-Path $output 'lib') -File -Recurse |
+            Where-Object Extension -In '.json', '.txt', '.pdb').Count | Should -Be 0
+        Join-Path $output 'THIRD-PARTY-NOTICES' | Should -Not -Exist
+        $assembly = [PSTextMate.Documents.HighlightedDocument].Assembly
+        foreach ($name in @('Fullscreen', 'Unicode', 'KDL', 'TOML')) {
+            $reader = [IO.StreamReader]::new($assembly.GetManifestResourceStream("PSTextMate.Licenses.$name"))
+            try { $license = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $source = if ($name -in 'KDL','TOML') { "src/PSTextMate/grammars/LICENSE.$name.txt" } else { "src/PSTextMate/LICENSE.$name.txt" }
+            $license | Should -BeExactly ([IO.File]::ReadAllText((Join-Path $root $source)))
         }
     }
 
-    It 'Auto-imports the <Format> consumer and recovers after a missing adapter' -TestCases @(
+    It 'Auto-imports the <Format> consumer, retries missing runtimes and rejects framework replacement' -TestCases @(
         @{ Format = 'Spectre'; Module = 'PwshSpectreConsole'; Runtime = 'Spectre.Console'; Type = 'PSTextMate.Spectre.TextMateRenderable' }
         @{ Format = 'Fullscreen'; Module = 'fullscreen'; Runtime = 'XenoAtom.Terminal.UI'; Type = 'PSTextMate.XenoAtom.TextMateVisual' }
     ) {
@@ -140,6 +188,9 @@ if ($null -eq $context) {
 '@ | Set-Content -LiteralPath (Join-Path $consumer "$Module.psm1")
         $copy = Join-Path $TestDrive $Format 'TextMate'
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..' 'output') -Destination $copy -Recurse
+        Get-ChildItem (Join-Path $copy 'lib') -File -Filter '*.dll' |
+            Where-Object Name -Match '^(Spectre|XenoAtom|Wcwidth)\.' |
+            Remove-Item -Force
         $check = {
             param($moduleFile, $moduleRoot, $format, $module, $runtime, $unrelated)
             $ErrorActionPreference = 'Stop'
@@ -149,17 +200,11 @@ if ($null -eq $context) {
                 $null = $foreign.LoadFromAssemblyPath($file)
             }
             Import-Module $moduleFile
-            $backend = if ($format -eq 'Fullscreen') { 'XenoAtom' } else { $format }
-            $adapter = Join-Path (Split-Path $moduleFile) 'lib' 'renderers' $backend "PSTextMate.$backend.dll"
-            $bytes = [IO.File]::ReadAllBytes($adapter)
-            Remove-Item -LiteralPath $adapter
+            $env:PSModulePath = ''
             $failed = $false
             try { $null = 'Write-Output 1' | Format-PowerShell -OutputFormat $format -ErrorAction Stop }
-            catch {
-                if ($_.Exception.Message -notlike '*optional*renderer is not installed*') { throw }
-                $failed = $true
-            }
-            [IO.File]::WriteAllBytes($adapter, $bytes)
+            catch { $failed = $true }
+            $env:PSModulePath = $moduleRoot
             $value = 'Write-Output 1' | Format-PowerShell -OutputFormat $format -ErrorAction Stop
             $frameworkAssembly = if ($format -eq 'Spectre') {
                 $value.GetType().GetInterface('Spectre.Console.Rendering.IRenderable').Assembly
@@ -177,13 +222,10 @@ if ($null -eq $context) {
             [IO.File]::WriteAllText($reloadedFile, $consumerScript)
             Remove-Module -Name $module -Force
             Import-Module $reloadedFile -Force
-            $reloaded = 'Write-Output 1' | Format-PowerShell -OutputFormat $format -ErrorAction Stop
-            $reloadedFramework = if ($format -eq 'Spectre') {
-                $reloaded.GetType().GetInterface('Spectre.Console.Rendering.IRenderable').Assembly
-            }
-            else { $reloaded.GetType().BaseType.Assembly }
+            $reloadRejected = $false
+            try { $null = 'Write-Output 1' | Format-PowerShell -OutputFormat $format -ErrorAction Stop }
+            catch { $reloadRejected = $_.Exception.Message -like '*Restart PowerShell*' }
             # Switch back to a consumer whose framework is already loaded: assembly count stays unchanged.
-            $null = 'Write-Output 1' | Format-PowerShell -OutputFormat $format -ErrorAction Stop
             $assemblyCount = [AppDomain]::CurrentDomain.GetAssemblies().Length
             Remove-Module -Name $module -Force
             Import-Module $consumerFile -Force
@@ -199,7 +241,7 @@ if ($null -eq $context) {
                 ConvertedType = [PSTextMate.Rendering.OutputRenderer]::GetDocument($value).ConvertTo($format).GetType().FullName
                 Imported = [bool](Get-Module $module)
                 Context = [System.Runtime.Loader.AssemblyLoadContext]::GetLoadContext($frameworkAssembly).Name
-                ReloadedContext = [System.Runtime.Loader.AssemblyLoadContext]::GetLoadContext($reloadedFramework).Name
+                ReloadRejected = $reloadRejected
                 SwitchedContext = [System.Runtime.Loader.AssemblyLoadContext]::GetLoadContext($switchedFramework).Name
                 SameAssemblyCount = $sameAssemblyCount
                 Runtime = $frameworkAssembly.GetName().Name
@@ -213,7 +255,7 @@ if ($null -eq $context) {
         $result.Type | Should -Be $Type
         $result.ConvertedType | Should -Be $Type
         $result.Context | Should -BeExactly 'TextMate.TestConsumer'
-        $result.ReloadedContext | Should -BeExactly 'TextMate.TestConsumer.Reloaded'
+        $result.ReloadRejected | Should -BeTrue
         $result.SameAssemblyCount | Should -BeTrue
         $result.SwitchedContext | Should -BeExactly 'TextMate.TestConsumer'
         $result.Runtime | Should -BeExactly $Runtime

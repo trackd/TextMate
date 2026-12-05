@@ -43,33 +43,17 @@ task Build {
         Write-Warning 'C# project not found, skipping Build'
         return
     }
+    $spectre = ($Renderer -contains 'Spectre').ToString().ToLowerInvariant()
+    $xenoAtom = ($Renderer -contains 'XenoAtom' -or $Renderer -contains 'Fullscreen').ToString().ToLowerInvariant()
     exec {
-        dotnet publish $folders.CsprojPath --configuration $Configuration --nologo --verbosity minimal --output $folders.DestinationPath
+        dotnet publish $folders.CsprojPath --configuration $Configuration --nologo --verbosity minimal --output $folders.DestinationPath "-p:BundleSpectreRuntime=$spectre" "-p:BundleXenoAtomRuntime=$xenoAtom"
     }
-    $null = New-Item -Path $folders.outputPath -ItemType Directory -Force
-    $extensionOutputs = @()
-    foreach ($rendererName in @('Spectre', 'XenoAtom')) {
-        $rendererProject = Join-Path $PSScriptRoot 'src' "PSTextMate.$rendererName" "PSTextMate.$rendererName.csproj"
-        $rendererOutput = Join-Path $folders.DestinationPath 'renderers' $rendererName
-        # Adapters compile against their UI framework without shipping it (src/Extension.props); -Renderer bundles it.
-        $bundle = $Renderer -contains $rendererName -or ($rendererName -eq 'XenoAtom' -and $Renderer -contains 'Fullscreen')
-        exec {
-            dotnet publish $rendererProject --configuration $Configuration --nologo --verbosity minimal --output $rendererOutput "-p:BundleUiRuntime=$($bundle.ToString().ToLowerInvariant())"
-        }
-        $extensionOutputs += $rendererOutput
+    $unexpected = Get-ChildItem -LiteralPath $folders.DestinationPath -File -Recurse | Where-Object {
+        ($spectre -eq 'false' -and $_.Name -like 'Spectre.*.dll') -or
+        ($xenoAtom -eq 'false' -and $_.Name -match '^(XenoAtom|Wcwidth)\..*\.dll$')
     }
-    # The project files decide what each extension ships. Fail if a core, engine or unbundled UI assembly appears anyway.
-    $sharedNames = @('PSTextMate.dll', 'PSTextMate.ALC.dll', 'Tint.dll', 'Tint.Grammars.dll', 'Tint.Themes.dll', 'GregsEx.dll')
-    foreach ($extensionOutput in $extensionOutputs) {
-        $renderer = Split-Path $extensionOutput -Leaf
-        $bundled = $extensionOutput -like '*renderers*' -and ($Renderer -contains $renderer -or ($renderer -eq 'XenoAtom' -and $Renderer -contains 'Fullscreen'))
-        $unexpected = Get-ChildItem -LiteralPath $extensionOutput -File -Recurse | Where-Object {
-            $_.Name -in $sharedNames -or $_.Name -like 'LICENSE.*' -or $_.Directory.Name -in 'themes', 'grammars' -or
-            (-not $bundled -and $_.Name -like '*.dll' -and $_.Name -match '^(Spectre|XenoAtom|Wcwidth)\.')
-        }
-        if ($unexpected) {
-            throw "Extension output '$extensionOutput' would ship files that belong to the core or a UI module: $($unexpected.Name -join ', ')"
-        }
+    if ($unexpected) {
+        throw "Unrequested UI runtime assemblies would ship: $($unexpected.Name -join ', ')"
     }
 }
 
@@ -87,13 +71,6 @@ task GenerateHelp -if (-not $SkipHelp) {
         Write-Warning "Documentation path not found at: $($folders.DocsPath)"
         return
     }
-    if (-not (Get-Module -ListAvailable -Name Microsoft.PowerShell.PlatyPS | Where-Object Version -EQ ([version]'1.0.1'))) {
-        Write-Host '    Installing Microsoft.PowerShell.PlatyPS...' -ForegroundColor Yellow
-        Install-Module -Name Microsoft.PowerShell.PlatyPS -RequiredVersion 1.0.1 -Scope CurrentUser -Force -AllowClobber
-    }
-
-    Import-Module Microsoft.PowerShell.PlatyPS -RequiredVersion 1.0.1 -ErrorAction Stop
-
     $modulePath = Join-Path $folders.OutputPath ($folders.ModuleName + '.psd1')
     if (-not (Test-Path $modulePath)) {
         Write-Warning "Module manifest not found at: $modulePath. Skipping help generation."
@@ -153,7 +130,6 @@ task Test -if (-not $SkipTests) {
     Import-Module (Join-Path $folders.OutputPath ($folders.ModuleName + '.psd1')) -ErrorAction Stop
     Import-Module (Join-Path $folders.TestPath 'testhelper.psm1') -ErrorAction Stop
 
-    Import-Module Pester -RequiredVersion 5.7.1 -ErrorAction Stop
     $pesterConfig = New-PesterConfiguration
     # $pesterConfig.Output.Verbosity = 'Detailed'
     $pesterConfig.Run.Path = $folders.TestPath
@@ -188,9 +164,10 @@ task DotNetTest -if (-not $SkipTests) {
 
 task CleanAfter {
     if ($script:folders.DestinationPath -and (Test-Path $script:folders.DestinationPath)) {
+        # Custom assembly loaders resolve DLLs directly; library deps files are unused.
         Get-ChildItem $script:folders.DestinationPath -File -Recurse |
-            Where-Object { $_.Extension -eq '.pdb' } |
-            Remove-Item -Force -ErrorAction Stop
+            Where-Object { $_.Extension -in '.pdb', '.json', '.txt' } |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop }
     }
 }
 

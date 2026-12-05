@@ -15,7 +15,7 @@
               <ExpressionBinding>
                 <ScriptBlock>
                   $availableWidth = 80
-                  try { $availableWidth = [Math]::Max(1, $Host.UI.RawUI.WindowSize.Width) } catch { }
+                  try { $availableWidth = [Math]::Max(1, $Host.UI.RawUI.WindowSize.Width - 1) } catch { }
                   [PSTextMate.Rendering.OutputRenderer]::Format($_, $availableWidth)
                 </ScriptBlock>
               </ExpressionBinding>

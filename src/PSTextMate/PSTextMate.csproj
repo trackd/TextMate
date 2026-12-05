@@ -6,6 +6,8 @@
         <Version>0.3.0</Version>
         <ImplicitUsings>enable</ImplicitUsings>
         <LangVersion>14.0</LangVersion>
+        <SpectreRuntimeAssets Condition="'$(BundleSpectreRuntime)' != 'true'">runtime</SpectreRuntimeAssets>
+        <XenoAtomRuntimeAssets Condition="'$(BundleXenoAtomRuntime)' != 'true'">runtime</XenoAtomRuntimeAssets>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
     <PropertyGroup>
@@ -14,21 +16,22 @@
         <AnalysisLevel>latest-Recommended</AnalysisLevel>
     </PropertyGroup>
   <ItemGroup>
-    <None Update="LICENSE.Fullscreen.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Update="LICENSE.Unicode.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="LICENSE.Fullscreen.txt" LogicalName="PSTextMate.Licenses.Fullscreen" />
+    <EmbeddedResource Include="LICENSE.Unicode.txt" LogicalName="PSTextMate.Licenses.Unicode" />
     <Content Include="themes/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="grammars/**/*" Exclude="grammars/TOML.tmLanguage;grammars/KDL.tmLanguage.json;grammars/LICENSE.*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Update="grammars/LICENSE.KDL.txt" TargetPath="LICENSE.KDL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="grammars/LICENSE.KDL.txt" LogicalName="PSTextMate.Licenses.KDL" />
     <EmbeddedResource Include="grammars/KDL.tmLanguage.json" LogicalName="PSTextMate.KDL.tmLanguage.json" />
-    <None Update="grammars/LICENSE.TOML.txt" TargetPath="LICENSE.TOML.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="grammars/LICENSE.TOML.txt" LogicalName="PSTextMate.Licenses.TOML" />
     <EmbeddedResource Include="grammars/TOML.tmLanguage" LogicalName="PSTextMate.TOML.tmLanguage" />
     <PackageReference Include="Tint" Version="[0.3.0]" />
     <PackageReference Include="Tint.Grammars" Version="[0.3.0]" />
     <PackageReference Include="Tint.Themes" Version="[0.3.0]" />
     <PackageReference Include="System.Management.Automation" Version="7.6.9" PrivateAssets="all" />
     <ProjectReference Include="../PSTextMate.ALC/PSTextMate.ALC.csproj" />
-    <InternalsVisibleTo Include="PSTextMate.Spectre" />
-    <InternalsVisibleTo Include="PSTextMate.XenoAtom" />
+    <!-- Compile against UI contracts; consumer modules provide the runtimes unless explicitly bundled. -->
+    <PackageReference Include="Spectre.Console" Version="0.54.0" ExcludeAssets="$(SpectreRuntimeAssets)" />
+    <PackageReference Include="XenoAtom.Terminal.UI" Version="3.10.0" ExcludeAssets="$(XenoAtomRuntimeAssets)" />
     <!-- Use the parser supplied by PowerShell; standalone consumers supply its runtime. -->
     <PackageReference Include="Markdig.Signed" Version="0.44.0" PrivateAssets="all" ExcludeAssets="runtime" />
     <InternalsVisibleTo Include="PSTextMate.AdapterTests" />

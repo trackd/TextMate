@@ -1,51 +1,99 @@
-#! /usr/bin/pwsh
+#!/usr/bin/env pwsh
+#Requires -Version 7.6
 param(
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Release',
     [switch]$SkipHelp,
     [switch]$SkipTests,
-    [Switch]$BuildAndTestOnly,
+    [switch]$BuildAndTestOnly,
     [string]$Task,
+    [switch]$RestoreDependencies,
     [ValidateSet('Spectre', 'Fullscreen', 'XenoAtom')]
     [string[]]$Renderer = @()
 )
 
 $ErrorActionPreference = 'Stop'
+$requiredModules = @{
+    InvokeBuild = '5.14.23'
+    'Microsoft.PowerShell.PlatyPS' = '1.0.1'
+    Pester = '6.3.0'
+    PSReadLine = '2.4.5'
+    'Microsoft.PowerShell.PSResourceGet' = '1.2.0'
+}
+$modulePath = Join-Path $PSScriptRoot '.tools' 'Modules'
+$env:PSModulePath = $modulePath + [IO.Path]::PathSeparator + $env:PSModulePath
+# PowerShell 7.6 includes PSResourceGet; use it to restore the pinned build tools.
+Import-Module Microsoft.PowerShell.PSResourceGet -ErrorAction Stop
+$mirror = Get-PSResourceRepository -Name pwsh.gallery -ErrorAction SilentlyContinue
+if (-not $mirror) {
+    Register-PSResourceRepository -Name pwsh.gallery -Uri 'https://pwsh.gallery/index.json' -Priority 1 -Trusted
+}
+elseif ($mirror.Uri -ne [uri]'https://pwsh.gallery/index.json') {
+    throw 'The pwsh.gallery repository must use https://pwsh.gallery/index.json.'
+}
+elseif ($mirror.Priority -ne 1 -or -not $mirror.Trusted) {
+    Set-PSResourceRepository -Name pwsh.gallery -Priority 1 -Trusted
+}
+if (-not (Get-PSResourceRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
+    Register-PSResourceRepository -PSGallery -Priority 50
+}
+foreach ($module in $requiredModules.GetEnumerator()) {
+    if (Get-Module -ListAvailable -FullyQualifiedName @{
+        ModuleName = $module.Key
+        RequiredVersion = $module.Value
+    }) { continue }
+    $null = New-Item -ItemType Directory -Path $modulePath -Force
+    Save-PSResource -Name $module.Key -Version "[$($module.Value)]" -Path $modulePath `
+        -Repository pwsh.gallery, PSGallery -TrustRepository -Quiet -ErrorAction Stop
+}
+$moduleImports = @(
+    foreach ($module in $requiredModules.GetEnumerator()) {
+        $installed = Get-Module -ListAvailable -FullyQualifiedName @{
+            ModuleName = $module.Key
+            RequiredVersion = $module.Value
+        } | Select-Object -First 1
+        if (-not $installed) {
+            throw "Build dependency $($module.Key) $($module.Value) is not available after bootstrap."
+        }
+        $installed.Path
+    }
+)
 
+if ($RestoreDependencies.IsPresent) {
+    foreach ($module in $moduleImports) {
+        Import-Module -Name $module -ErrorAction Stop
+    }
+    return
+}
 
-# Helper function to get paths
-$buildparams = @{
+$buildParameters = @{
     Configuration = $Configuration
     SkipHelp      = $SkipHelp.IsPresent
     SkipTests     = $SkipTests.IsPresent
-    File          = (Get-Item (Join-Path $PSScriptRoot '*.build.ps1')).FullName
+    File          = Join-Path $PSScriptRoot 'TextMate.build.ps1'
     Task          = 'All'
-    Result        = 'Result'
+    Result        = 'buildResult'
+    Safe          = $true
     Renderer      = $Renderer
 }
-if (-not (Get-Module -ListAvailable -Name InvokeBuild | Where-Object Version -EQ ([version]'5.14.23'))) {
-    Install-Module -Name InvokeBuild -RequiredVersion 5.14.23 -Scope CurrentUser -Force -AllowClobber
-}
-Import-Module InvokeBuild -RequiredVersion 5.14.23 -ErrorAction Stop
 
 if ($Task) {
-    $buildparams.Task = $Task
+    $buildParameters.Task = $Task
 }
-elseif ($BuildAndTestOnly) {
-    $buildparams.Task = 'BuildAndTest'
+elseif ($BuildAndTestOnly.IsPresent) {
+    $buildParameters.Task = 'BuildAndTest'
 }
 
-if (-not $env:CI) {
-    # this is just so the dll doesn't get locked on and i can rebuild without restarting terminal
-    $sb = {
-        param($bp)
-        Invoke-Build @bp
+# Keep the module assembly out of the calling session so it can be rebuilt.
+$worker = {
+    param($parameters, $moduleImports)
+    $ErrorActionPreference = 'Stop'
+    foreach ($module in $moduleImports) {
+        Import-Module -Name $module -ErrorAction Stop
     }
-    & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -Command $sb -args $buildparams
-    if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
-    }
+    Invoke-Build @parameters
+    if ($buildResult.Error) { exit 1 }
 }
-else {
-    Invoke-Build @buildparams
-}
+$powerShellPath = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
+& $powerShellPath -NoProfile -Command $worker -args $buildParameters, $moduleImports
+exit $LASTEXITCODE

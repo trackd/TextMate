@@ -1,7 +1,7 @@
 namespace PSTextMate.Rendering;
 
 /// <summary>
-/// An optional native output: TextMate's adapter assembly, the UI framework it renders with, and the PowerShell
+/// An optional native output: its implementation, the UI framework it renders with, and the PowerShell
 /// module that supplies that framework. The core never references the framework's types.
 /// </summary>
 internal sealed record OutputAdapter(OutputFormat Format, string Backend, string Framework, string Module) {
@@ -13,9 +13,6 @@ internal sealed record OutputAdapter(OutputFormat Format, string Backend, string
         OutputFormat.Fullscreen => Fullscreen,
         _ => null
     };
-
-    /// <summary>TextMate's adapter, for example PSTextMate.Spectre.</summary>
-    internal string Adapter { get; } = "PSTextMate." + Backend;
 
     /// <summary>The adapter's entry type, for example PSTextMate.Spectre.SpectreRenderer.</summary>
     internal string RendererType { get; } = "PSTextMate." + Backend + "." + Backend + "Renderer";

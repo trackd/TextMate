@@ -90,7 +90,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not $env:PSGALLERY_API_KEY) { throw 'Set the PSGALLERY_API_KEY repository secret before releasing.' }
-          Import-Module Microsoft.PowerShell.PSResourceGet -MinimumVersion 1.1.0
+          . ./build.ps1 -RestoreDependencies
           $version = [version]$env:MODULE_VERSION
           $tag = "v$version"
           $packages = @(Get-ChildItem ./artifacts/release -Filter *.nupkg -File)

@@ -13,6 +13,47 @@ public sealed class TerminalImageOutputTests {
         return builder.Build(SyntaxHighlighter.PlainText("image source"));
     }
 
+    [Fact]
+    public void ConsoleFormatter_WritesGraphicsToRawSinkInsteadOfWrappedFormatText() {
+        string packet = "\u001b_Ga=T,f=100,c=2,r=2;" + new string('A', 8192) + "\u001b\\";
+        HighlightedDocument document = VT.Parse(packet);
+        using var output = new TextBufferWriter();
+        string formatted = TextRenderer.Format(document, output, graphics: true);
+        Assert.Equal(string.Empty, formatted);
+        Assert.Contains(document.Images.Span[0].Image.Payload.ToString(), output.ToString());
+        Assert.DoesNotContain("\r\n", output.ToString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PlainText_OmitsImageFootprintsWithoutRemovingSurroundingText(bool newline) {
+        Assert.Equal(newline ? "before\nafter" : "before\n", ImageDocument(newline).ToPlainText());
+    }
+
+    [Fact]
+    public void PlainText_PreservesInlineTextAcrossMultirowImagePadding() {
+        var document = VT.Parse("left\u001b_Ga=T,f=100,c=2,r=3;AAAA\u001b\\right\nnext");
+        Assert.Equal("leftright\nnext", document.ToPlainText());
+    }
+
+    [Fact]
+    public void PlainText_PreservesRealBlankLinesOutsideImageFootprints() {
+        var document = VT.Parse("before\n\n\u001b_Ga=T,f=100,c=2,r=3;AAAA\u001b\\\n\nafter");
+        Assert.Equal("before\n\n\nafter", document.ToPlainText());
+    }
+
+    [Fact]
+    public void PlainTextMarkdown_KeepsCaptionsWithoutLoadingImageSources() {
+        HighlightedDocument source = SyntaxHighlighter.Highlight("before\n\n![caption](missing-image.png)\n\nafter", "markdown");
+        string plain = Assert.IsType<string>(source.ConvertTo(OutputFormat.PlainText));
+        Assert.Equal("before\n\n🖼️ Image: caption\n\nafter", plain);
+        Assert.False(PSTextMate.Images.ImagePresentation.HasFailures(source));
+        // A subsequent image-enabled layout still attempts the source and does not reuse the plain layout.
+        _ = source.ConvertTo(OutputFormat.Native);
+        Assert.True(PSTextMate.Images.ImagePresentation.HasFailures(source));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -32,12 +73,10 @@ public sealed class TerminalImageOutputTests {
         Assert.Equal("image source", document.Source);
     }
 
-    [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void PortableOrPlainOutput_RetainsCellFallbackWithoutTerminalGraphics(bool graphics, bool ansi) {
+    [Fact]
+    public void PortableAnsiOutput_RetainsCellFallbackWithoutTerminalGraphics() {
         using var writer = new TextBufferWriter();
-        TextRenderer.Write(ImageDocument(), writer, ansi, graphics: graphics);
+        TextRenderer.Write(ImageDocument(), writer, ansi: true, graphics: false);
         Assert.DoesNotContain(Payload, writer.ToString());
         Assert.Contains('▀', writer.ToString());
     }

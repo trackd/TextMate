@@ -18,7 +18,6 @@ Describe 'Get-TextMateGrammar' {
         $document = [PSTextMate.Rendering.OutputRenderer]::GetDocument($rendered)
         $document.Language | Should -Be 'kdl'
         $document.Source | Should -BeExactly $source
-        Join-Path $PSScriptRoot '..' 'output' 'lib' 'LICENSE.KDL.txt' | Should -Exist
     }
     It 'Returns at least one available language' {
         $result = Get-TextMateGrammar

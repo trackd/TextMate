@@ -6,12 +6,12 @@ using NeutralStyle = PSTextMate.Composition.TextStyle;
 namespace PSTextMate.Spectre;
 
 /// <summary>Converts shared presentations to a native, composable Spectre renderable.</summary>
-public sealed class SpectreRenderer : IOutputRenderer {
+internal sealed class SpectreRenderer : IOutputRenderer {
     public object Render(HighlightedDocument document, RendererOptions options) => new TextMateRenderable(document, options);
 }
 
 /// <summary>Native Spectre output which uses TextMate's shared layout at the container's width.</summary>
-public sealed class TextMateRenderable : IRenderable, ITextMateOutput {
+internal sealed class TextMateRenderable : IRenderable, ITextMateOutput {
     private readonly TextMateView _view;
     private readonly Dictionary<NeutralStyle, Style> _styles = [];
     private readonly Lock _gate = new();

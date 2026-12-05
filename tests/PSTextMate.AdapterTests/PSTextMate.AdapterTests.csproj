@@ -14,7 +14,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="Spectre.Console" Version="0.54.0" />
     <PackageReference Include="Spectre.Console.Testing" Version="0.54.0" />
-    <!-- The adapters compile against their UI frameworks without shipping them; the tests supply the runtimes. -->
+    <!-- The module compiles against UI contracts without shipping them; tests supply the runtimes. -->
     <PackageReference Include="XenoAtom.Terminal.UI" Version="3.10.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4">
@@ -25,7 +25,5 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PSTextMate\PSTextMate.csproj" />
-    <ProjectReference Include="..\..\src\PSTextMate.Spectre\PSTextMate.Spectre.csproj" />
-    <ProjectReference Include="..\..\src\PSTextMate.XenoAtom\PSTextMate.XenoAtom.csproj" />
   </ItemGroup>
 </Project>

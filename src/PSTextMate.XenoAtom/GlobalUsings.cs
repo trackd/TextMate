@@ -1,9 +1,0 @@
-global using PSTextMate.Composition;
-global using PSTextMate.Highlighting;
-global using PSTextMate.Documents;
-global using PSTextMate.Pager;
-global using PSTextMate.Rendering;
-global using PSTextMate.Terminal.Images;
-global using PSTextMate.Terminal.Unicode;
-global using PSTextMate.Terminal;
-global using PSTextMate.Utilities;

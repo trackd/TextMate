@@ -6,6 +6,10 @@ public static partial class TextRenderer {
         int startLine = 0, int count = int.MaxValue, bool graphics = false) {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(writer);
+        if (!ansi && !document.Images.IsEmpty) {
+            WritePlainImages(document, writer, startLine, count);
+            return;
+        }
         if (ReferenceEquals(writer, Console.Out)) {
             var buffer = TextBufferWriter.Rent();
             try {
@@ -62,9 +66,26 @@ public static partial class TextRenderer {
         }
     }
 
-    /// <summary>PowerShell formatting entry point; does not write directly to the host.</summary>
-    public static string Format(HighlightedDocument document) => FormatText(document,
-        PSStyle.Instance.OutputRendering != OutputRendering.PlainText, graphics: !Console.IsOutputRedirected);
+    /// <summary>The formatter triggers raw rendering for terminal images; returned text contains no image packets.</summary>
+    public static string Format(HighlightedDocument document) => Format(document,
+        TerminalFrameWriter.ConsoleOutput, graphics: !Console.IsOutputRedirected);
+
+    internal static string Format(HighlightedDocument document, TextWriter output, bool graphics) {
+        bool ansi = PSStyle.Instance.OutputRendering != OutputRendering.PlainText;
+        if (!graphics || !ansi || document.Images.IsEmpty)
+            return FormatText(document, ansi);
+        var buffer = TextBufferWriter.Rent();
+        try {
+            Write(document, buffer, graphics: true);
+            // PowerShell wraps custom-control strings. Image protocol packets must never enter that path.
+            output.Write(buffer.WrittenSpan);
+            output.Flush();
+            return string.Empty;
+        }
+        finally {
+            TextBufferWriter.Return(buffer);
+        }
+    }
 
     internal static string FormatText(HighlightedDocument document, bool ansi, bool graphics = false) {
         var writer = TextBufferWriter.Rent();

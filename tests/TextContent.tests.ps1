@@ -59,7 +59,7 @@ $PSStyle.OutputRendering = 'PlainText'
                 $pipeline.HadErrors | Should -BeFalse
                 $top = @($rendered -split "`n" | Where-Object { $_.StartsWith('╭') })
                 $top.Count | Should -Be 1
-                $top[0].TrimEnd("`r").Length | Should -Be $width
+                $top[0].TrimEnd("`r").Length | Should -Be ($width - 1)
             }
         }
         finally {
