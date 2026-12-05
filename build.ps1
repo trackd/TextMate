@@ -15,31 +15,27 @@ param(
 $ErrorActionPreference = 'Stop'
 $requiredModules = @{
     InvokeBuild = '5.14.23'
-    'Microsoft.PowerShell.PlatyPS' = '1.0.1'
+    'Microsoft.PowerShell.PlatyPS' = '1.0.3'
     Pester = '6.3.0'
     PSReadLine = '2.4.5'
-    'Microsoft.PowerShell.PSResourceGet' = @{ ModuleVersion = '1.3.1' }
+    'Microsoft.PowerShell.PSResourceGet' = '1.3.1'
 }
 $moduleSpecifications = @(
     foreach ($module in $requiredModules.GetEnumerator()) {
-        $specification = @{ ModuleName = $module.Key }
-        if ($module.Value -is [hashtable]) {
-            $specification += $module.Value
+        @{
+            ModuleName = $module.Key
+            ModuleVersion = $module.Value
         }
-        else {
-            $specification.RequiredVersion = $module.Value
-        }
-        $specification
     }
 )
 $modulePath = Join-Path $PSScriptRoot '.tools' 'Modules'
 $env:PSModulePath = $modulePath + [IO.Path]::PathSeparator + $env:PSModulePath
-# Restore in a separate process: its bundled PSResourceGet may differ from the pinned runtime.
+# Restore in a separate process: its bundled PSResourceGet may differ from the selected runtime.
 $powerShellPath = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
 $restore = {
     param($moduleSpecifications, $modulePath)
     $ErrorActionPreference = 'Stop'
-    # PowerShell 7.6 includes PSResourceGet; use it to restore the pinned build tools.
+    # PowerShell 7.6 includes PSResourceGet; use it to restore the build tools.
     Import-Module Microsoft.PowerShell.PSResourceGet -ErrorAction Stop
     $mirror = Get-PSResourceRepository -Name pwsh.gallery -ErrorAction SilentlyContinue
     if (-not $mirror) {
@@ -56,7 +52,7 @@ $restore = {
     }
     foreach ($module in $moduleSpecifications) {
         if (Get-Module -ListAvailable -FullyQualifiedName $module) { continue }
-        $version = if ($module.RequiredVersion) { "[$($module.RequiredVersion)]" } else { "[$($module.ModuleVersion),)" }
+        $version = "[$($module.ModuleVersion),)"
         $null = New-Item -ItemType Directory -Path $modulePath -Force
         Save-PSResource -Name $module.ModuleName -Version $version -Path $modulePath `
             -Repository pwsh.gallery, PSGallery -TrustRepository -Quiet -ErrorAction Stop

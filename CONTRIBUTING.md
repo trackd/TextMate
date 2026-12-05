@@ -5,7 +5,7 @@ On Linux and macOS, use `pwsh` in place of `pwsh.exe`.
 
 ## Building
 
-Prepare the pinned build tools (including Pester 6.3.0), build the module and import the result:
+Prepare the build tools (including Pester 6.3.0 or newer), build the module and import the result:
 
 ```powershell
 pwsh.exe -NoProfile -File ./.github/Initialize-Build.ps1
@@ -13,7 +13,7 @@ pwsh.exe -NoProfile -File ./build.ps1 -Task BuildModule
 Import-Module ./output/TextMate.psd1
 ```
 
-`build.ps1` also restores missing tools automatically. Tool versions are pinned there, except PSResourceGet, which accepts 1.3.1 or newer and selects the newest installed version. PowerShell's built-in PSResourceGet saves missing tools into the ignored `.tools/Modules` directory, preferring `pwsh.gallery` with PSGallery as a fallback. Bootstrap registers the repositories as needed, but does not install into user module directories or change profiles.
+`build.ps1` defines minimum tool versions and selects the newest compatible installed versions. PowerShell's built-in PSResourceGet saves missing tools into the ignored `.tools/Modules` directory, preferring `pwsh.gallery` with PSGallery as a fallback. Bootstrap registers the repositories as needed, but does not install into user module directories or change profiles.
 
 The default package includes the core and native adapters, but does not bundle their UI frameworks. Native output can use an installed `PwshSpectreConsole` or `fullscreen` module. To bundle UI runtimes in a source build:
 
