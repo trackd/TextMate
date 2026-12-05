@@ -18,14 +18,26 @@ $requiredModules = @{
     'Microsoft.PowerShell.PlatyPS' = '1.0.1'
     Pester = '6.3.0'
     PSReadLine = '2.4.5'
-    'Microsoft.PowerShell.PSResourceGet' = '1.2.0'
+    'Microsoft.PowerShell.PSResourceGet' = @{ ModuleVersion = '1.3.1' }
 }
+$moduleSpecifications = @(
+    foreach ($module in $requiredModules.GetEnumerator()) {
+        $specification = @{ ModuleName = $module.Key }
+        if ($module.Value -is [hashtable]) {
+            $specification += $module.Value
+        }
+        else {
+            $specification.RequiredVersion = $module.Value
+        }
+        $specification
+    }
+)
 $modulePath = Join-Path $PSScriptRoot '.tools' 'Modules'
 $env:PSModulePath = $modulePath + [IO.Path]::PathSeparator + $env:PSModulePath
 # Restore in a separate process: its bundled PSResourceGet may differ from the pinned runtime.
 $powerShellPath = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
 $restore = {
-    param($requiredModules, $modulePath)
+    param($moduleSpecifications, $modulePath)
     $ErrorActionPreference = 'Stop'
     # PowerShell 7.6 includes PSResourceGet; use it to restore the pinned build tools.
     Import-Module Microsoft.PowerShell.PSResourceGet -ErrorAction Stop
@@ -42,28 +54,24 @@ $restore = {
     if (-not (Get-PSResourceRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
         Register-PSResourceRepository -PSGallery -Priority 50
     }
-    foreach ($module in $requiredModules.GetEnumerator()) {
-        if (Get-Module -ListAvailable -FullyQualifiedName @{
-            ModuleName = $module.Key
-            RequiredVersion = $module.Value
-        }) { continue }
+    foreach ($module in $moduleSpecifications) {
+        if (Get-Module -ListAvailable -FullyQualifiedName $module) { continue }
+        $version = if ($module.RequiredVersion) { "[$($module.RequiredVersion)]" } else { "[$($module.ModuleVersion),)" }
         $null = New-Item -ItemType Directory -Path $modulePath -Force
-        Save-PSResource -Name $module.Key -Version "[$($module.Value)]" -Path $modulePath `
+        Save-PSResource -Name $module.ModuleName -Version $version -Path $modulePath `
             -Repository pwsh.gallery, PSGallery -TrustRepository -Quiet -ErrorAction Stop
     }
 }
-& $powerShellPath -NoProfile -NonInteractive -Command $restore -args $requiredModules, $modulePath
+& $powerShellPath -NoProfile -NonInteractive -Command $restore -args $moduleSpecifications, $modulePath
 if ($LASTEXITCODE -ne 0) {
     throw "Build dependency restore failed with exit code $LASTEXITCODE."
 }
 $moduleImports = @(
-    foreach ($module in $requiredModules.GetEnumerator()) {
-        $installed = Get-Module -ListAvailable -FullyQualifiedName @{
-            ModuleName = $module.Key
-            RequiredVersion = $module.Value
-        } | Select-Object -First 1
+    foreach ($module in $moduleSpecifications) {
+        $installed = Get-Module -ListAvailable -FullyQualifiedName $module |
+            Sort-Object Version -Descending | Select-Object -First 1
         if (-not $installed) {
-            throw "Build dependency $($module.Key) $($module.Value) is not available after bootstrap."
+            throw "Build dependency $($module.ModuleName) is not available after bootstrap."
         }
         $installed.Path
     }
