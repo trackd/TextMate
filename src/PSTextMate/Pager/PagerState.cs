@@ -3,7 +3,7 @@ namespace PSTextMate.Pager;
 internal readonly record struct PagerHit(int Line, int Start, int Length);
 
 /// <summary>Terminal-independent pager navigation, bounded editing and indexed literal search.</summary>
-internal sealed class PagerState(ITextRenderable view) {
+internal sealed partial class PagerState(ITextRenderable view) {
     private readonly IPagerSource? _source;
     private int _sourceVersion = -1;
     private int _indexedLines;
@@ -21,7 +21,7 @@ internal sealed class PagerState(ITextRenderable view) {
     internal TextBounds GetImageBounds(int index) => _source?.GetImageBounds(index) ?? Document.GetImageBounds(index);
     internal TerminalImage ReadImage(int index) => _source?.ReadImage(index) ?? Document.Images.Span[index].Image;
     private int _lastTop;
-    internal PagerLine ReadLine(int index) => _source?.ReadLine(index) ?? new(Document, Document.Lines.Span[index], 0);
+    internal PagerLine ReadLine(int index) => _source?.ReadLine(index) ?? new(Document, Document.Lines.Span[index], 0, Document.GetLineNumber(index));
     internal void RefreshSource() {
         if (_source is null || _sourceVersion == _source.Version)
             return;
@@ -231,37 +231,6 @@ internal sealed class PagerState(ITextRenderable view) {
         SelectedHit = -1;
         MoveMatch(false);
         Version++;
-    }
-
-    private void IndexSearch(int firstLine = 0) {
-        if (firstLine == 0) {
-            _hits.Clear();
-            SelectedHit = -1;
-            HitsTruncated = false;
-        }
-        SearchVersion++;
-        int count = LineCount;
-        _indexedLines = count;
-        if (Query.Length == 0 || HitsTruncated)
-            return;
-        for (int lineIndex = firstLine; lineIndex < count; lineIndex++) {
-            PagerLine row = ReadLine(lineIndex);
-            HighlightedLine line = row.Line;
-            int cursor = line.Start;
-            int end = line.Start + line.Length;
-            while (cursor <= end - Query.Length) {
-                int index = row.Document.Text.AsSpan(cursor, end - cursor).IndexOf(Query, StringComparison.OrdinalIgnoreCase);
-                if (index < 0)
-                    break;
-                cursor += index;
-                if (_hits.Count == 100000) {
-                    HitsTruncated = true;
-                    return;
-                }
-                _hits.Add(new(lineIndex, checked(cursor + row.Offset), Query.Length));
-                cursor += Query.Length;
-            }
-        }
     }
 
     internal int FirstHit(int offset) {

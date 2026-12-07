@@ -126,7 +126,7 @@ public static class DocumentPresentation {
             int next = index + 1 < expanded.LineCount ? expanded.Lines.Span[index + 1].Start : expanded.Text.Length;
             folded.Append(expanded.Text.AsSpan(end, next - end), PresentedTextBuilder.Plain);
         }
-        return folded.Build(document, document.ShowLineNumbers ? [.. lineNumbers] : null).WithLayoutContext(document, options);
+        return folded.Build(document, [.. lineNumbers]).WithLayoutContext(document, options);
     }
 }
 

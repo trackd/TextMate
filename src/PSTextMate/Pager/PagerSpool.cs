@@ -86,7 +86,8 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
                     }
                 }
                 AppendLine(document.Text.AsSpan(line.Start, line.Length),
-                    document.Ranges.Span.Slice(line.FirstRange, line.RangeCount), line.Start, imageRow);
+                    document.Ranges.Span.Slice(line.FirstRange, line.RangeCount), line.Start, imageRow,
+                    document.GetLineNumber(row), document.LineNumberTotal, document.ShowLineNumbers);
                 row++;
             }
             Publish();
@@ -112,12 +113,16 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
         }
     }
 
-    private void AppendLine(ReadOnlySpan<char> text, ReadOnlySpan<StyledRange> ranges, int sourceStart, bool imageRow = false) {
+    private void AppendLine(ReadOnlySpan<char> text, ReadOnlySpan<StyledRange> ranges, int sourceStart, bool imageRow = false,
+        int lineNumber = 1, int lineNumberTotal = 0, bool showLineNumbers = false) {
         _cancellation.ThrowIfCancellationRequested();
         long position = _data.Length;
         _data.Position = position;
         _writer.Write(text.Length);
         _writer.Write(ranges.Length);
+        _writer.Write(lineNumber);
+        _writer.Write(lineNumberTotal);
+        _writer.Write(showLineNumbers);
         _writer.Write(MemoryMarshal.AsBytes(text));
         foreach (StyledRange range in ranges) {
             _writer.Write(range.Start - sourceStart);
@@ -134,7 +139,7 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
         _logical.Position = _logical.Length;
         _logical.Write(logical);
         _logicalCount++;
-        IndexLine(position, _offset, text, imageRow);
+        IndexLine(position, _offset, text, imageRow, showLineNumbers ? lineNumberTotal : 0);
         _offset = checked(_offset + text.Length + 1);
     }
 
@@ -144,11 +149,12 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
         _logical.Flush();
         Interlocked.Increment(ref _version);
     }
-    private void IndexLine(long position, int offset, ReadOnlySpan<char> text, bool imageRow = false) {
+    private void IndexLine(long position, int offset, ReadOnlySpan<char> text, bool imageRow = false, int lineNumberTotal = 0) {
         int start = 0;
         Span<byte> entry = stackalloc byte[EntrySize];
         do {
-            int length = imageRow ? text.Length : TerminalCells.Fit(text[start..], _width);
+            int width = Math.Max(1, _width - (lineNumberTotal > 0 ? LineNumberGutter.Width(lineNumberTotal) : 0));
+            int length = imageRow ? text.Length : TerminalCells.Fit(text[start..], width);
             if (length == 0 && start < text.Length)
                 length = TerminalCells.NextClusterLength(text[start..]);
             BitConverter.TryWriteBytes(entry, position);
@@ -179,7 +185,8 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
                 long position = BitConverter.ToInt64(logical);
                 int offset = BitConverter.ToInt32(logical[8..]);
                 HighlightedDocument line = ReadDocument(position);
-                IndexLine(position, offset, line.Text, BitConverter.ToInt32(logical[12..]) < 0);
+                IndexLine(position, offset, line.Text, BitConverter.ToInt32(logical[12..]) < 0,
+                    line.ShowLineNumbers ? line.LineNumberTotal : 0);
             }
             _index.Flush();
             Interlocked.Increment(ref _version);
@@ -202,7 +209,8 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
             HighlightedDocument document = ReadDocument(BitConverter.ToInt64(entry));
             int start = BitConverter.ToInt32(entry[12..]);
             int length = BitConverter.ToInt32(entry[16..]);
-            return new(document, new(start, length, 0, document.Ranges.Length), BitConverter.ToInt32(entry[8..]));
+            return new(document, new(start, length, 0, document.Ranges.Length), BitConverter.ToInt32(entry[8..]),
+                start == 0 ? document.GetLineNumber(0) : 0);
         }
     }
 
@@ -213,6 +221,9 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
         using var reader = new BinaryReader(_data, Encoding.Unicode, leaveOpen: true);
         int length = reader.ReadInt32();
         int rangeCount = reader.ReadInt32();
+        int lineNumber = reader.ReadInt32();
+        int lineNumberTotal = reader.ReadInt32();
+        bool showLineNumbers = reader.ReadBoolean();
         char[] textBuffer = ArrayPool<char>.Shared.Rent(Math.Max(1, length));
         string text;
         try {
@@ -232,7 +243,8 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
             string link = reader.ReadString();
             ranges[index] = new(start, count, new(foreground, background, decoration, link.Length == 0 ? null : link));
         }
-        document = new(text, "plaintext", string.Empty, false, ranges, [new(0, length, 0, ranges.Length)], 0, text);
+        document = new(text, "plaintext", string.Empty, showLineNumbers, ranges, [new(0, length, 0, ranges.Length)], 0, text,
+            sourceLineNumbers: [lineNumber], lineNumberTotal: lineNumberTotal);
         long bytes = CacheSize(document);
         if (bytes > CacheBudget)
             return document;
