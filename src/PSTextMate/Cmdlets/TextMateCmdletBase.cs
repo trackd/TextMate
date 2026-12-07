@@ -49,11 +49,7 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
     protected string? SourceBaseDirectory { get; private set; }
 
     // The first eligible command probes the terminal once; rendering only reads the cached capabilities.
-    protected override void BeginProcessing() {
-        if (Page.IsPresent || OutputFormat is not (OutputFormat.Html or OutputFormat.PlainText))
-            ConsoleEncodingWarning.Warn(this);
-        TerminalCapabilities.Prepare(this);
-    }
+    protected override void BeginProcessing() => TerminalCapabilities.Prepare(this);
 
     protected override void ProcessRecord() {
         if (Input?.BaseObject is not { } value)

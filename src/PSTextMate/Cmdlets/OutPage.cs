@@ -26,8 +26,6 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
 
     protected override void BeginProcessing() {
         _redirected = Console.IsInputRedirected || Console.IsOutputRedirected;
-        if (!_redirected)
-            ConsoleEncodingWarning.Warn(this);
         // Before the pager thread owns keyboard input: later image sizing only reads the cached result.
         TerminalCapabilities.Prepare(this);
         _width = 80;
