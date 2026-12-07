@@ -209,9 +209,9 @@ internal sealed partial class PagerFrame : IDisposable {
         HighlightedDocument document = row.Document;
         HighlightedLine line = row.Line;
         int available = state.Width;
-        if (document.ShowLineNumbers) {
+        if (row.LineNumberTotal > 0) {
             Span<char> gutter = stackalloc char[13];
-            int length = LineNumberGutter.Format(gutter, row.LineNumber, document.LineNumberTotal);
+            int length = LineNumberGutter.Format(gutter, row.LineNumber, row.LineNumberTotal);
             int fit = TerminalCells.Fit(gutter[..length], available);
             output.Write(gutter[..fit]);
             available -= TerminalCells.Measure(gutter[..fit]);

@@ -21,7 +21,8 @@ internal sealed partial class PagerState(ITextRenderable view) {
     internal TextBounds GetImageBounds(int index) => _source?.GetImageBounds(index) ?? Document.GetImageBounds(index);
     internal TerminalImage ReadImage(int index) => _source?.ReadImage(index) ?? Document.Images.Span[index].Image;
     private int _lastTop;
-    internal PagerLine ReadLine(int index) => _source?.ReadLine(index) ?? new(Document, Document.Lines.Span[index], 0, Document.GetLineNumber(index));
+    internal PagerLine ReadLine(int index) => _source?.ReadLine(index) ?? new(Document, Document.Lines.Span[index], 0,
+        Document.GetLineNumber(index), Document.ShowLineNumbers ? Document.LineNumberTotal : 0);
     internal void RefreshSource() {
         if (_source is null || _sourceVersion == _source.Version)
             return;

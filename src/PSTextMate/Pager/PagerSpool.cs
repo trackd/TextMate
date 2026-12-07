@@ -18,10 +18,12 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
     private readonly FileStream _logical;
     private readonly FileStream _index;
     internal (string Data, string Logical, string Index) HistoryPaths => (_data.Name, _logical.Name, _index.Name);
-    private readonly Dictionary<long, HighlightedDocument> _cache = new(64);
+    private readonly record struct StoredLine(HighlightedDocument Document, int LineNumber, int LineNumberTotal);
+    private readonly Dictionary<long, StoredLine> _cache = new(64);
     private readonly Queue<long> _order = new(64);
     private readonly CancellationToken _cancellation;
     private readonly BinaryWriter _writer;
+    private readonly BinaryReader _reader;
     internal PagerSpool(CancellationToken cancellationToken = default) {
         _cancellation = cancellationToken;
         _data = CreateFile();
@@ -31,6 +33,7 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
                 _index = CreateFile();
                 try {
                     _writer = new BinaryWriter(_data, Encoding.Unicode, leaveOpen: true);
+                    _reader = new BinaryReader(_data, Encoding.Unicode, leaveOpen: true);
                 }
                 catch {
                     _index.Dispose();
@@ -184,9 +187,8 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
                 _logical.ReadExactly(logical);
                 long position = BitConverter.ToInt64(logical);
                 int offset = BitConverter.ToInt32(logical[8..]);
-                HighlightedDocument line = ReadDocument(position);
-                IndexLine(position, offset, line.Text, BitConverter.ToInt32(logical[12..]) < 0,
-                    line.ShowLineNumbers ? line.LineNumberTotal : 0);
+                StoredLine line = ReadDocument(position);
+                IndexLine(position, offset, line.Document.Text, BitConverter.ToInt32(logical[12..]) < 0, line.LineNumberTotal);
             }
             _index.Flush();
             Interlocked.Increment(ref _version);
@@ -206,19 +208,20 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
             _cancellation.ThrowIfCancellationRequested();
             Span<byte> entry = stackalloc byte[EntrySize];
             ReadEntry(index, entry);
-            HighlightedDocument document = ReadDocument(BitConverter.ToInt64(entry));
+            StoredLine stored = ReadDocument(BitConverter.ToInt64(entry));
+            HighlightedDocument document = stored.Document;
             int start = BitConverter.ToInt32(entry[12..]);
             int length = BitConverter.ToInt32(entry[16..]);
             return new(document, new(start, length, 0, document.Ranges.Length), BitConverter.ToInt32(entry[8..]),
-                start == 0 ? document.GetLineNumber(0) : 0);
+                start == 0 ? stored.LineNumber : 0, stored.LineNumberTotal);
         }
     }
 
-    private HighlightedDocument ReadDocument(long position) {
-        if (_cache.TryGetValue(position, out HighlightedDocument? document))
-            return document;
+    private StoredLine ReadDocument(long position) {
+        if (_cache.TryGetValue(position, out StoredLine stored))
+            return stored;
         _data.Position = position;
-        using var reader = new BinaryReader(_data, Encoding.Unicode, leaveOpen: true);
+        BinaryReader reader = _reader;
         int length = reader.ReadInt32();
         int rangeCount = reader.ReadInt32();
         int lineNumber = reader.ReadInt32();
@@ -233,7 +236,7 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
         finally {
             ArrayPool<char>.Shared.Return(textBuffer, clearArray: true);
         }
-        var ranges = new StyledRange[rangeCount];
+        StyledRange[] ranges = rangeCount == 0 ? [] : new StyledRange[rangeCount];
         for (int index = 0; index < ranges.Length; index++) {
             int start = reader.ReadInt32();
             int count = reader.ReadInt32();
@@ -243,22 +246,22 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
             string link = reader.ReadString();
             ranges[index] = new(start, count, new(foreground, background, decoration, link.Length == 0 ? null : link));
         }
-        document = new(text, "plaintext", string.Empty, showLineNumbers, ranges, [new(0, length, 0, ranges.Length)], 0, text,
-            sourceLineNumbers: [lineNumber], lineNumberTotal: lineNumberTotal);
+        var document = new HighlightedDocument(text, "plaintext", string.Empty, false, ranges, [new(0, length, 0, ranges.Length)], 0, text);
+        stored = new(document, lineNumber, showLineNumbers ? lineNumberTotal : 0);
         long bytes = CacheSize(document);
         if (bytes > CacheBudget)
-            return document;
+            return stored;
         while (_cache.Count > 0 && (_cache.Count >= 64 || _cachedBytes + bytes > CacheBudget)) {
             long key = _order.Dequeue();
-            _cachedBytes -= CacheSize(_cache[key]);
+            _cachedBytes -= CacheSize(_cache[key].Document);
             _cache.Remove(key);
         }
         if (bytes <= CacheBudget) {
-            _cache.Add(position, document);
+            _cache.Add(position, stored);
             _order.Enqueue(position);
             _cachedBytes += bytes;
         }
-        return document;
+        return stored;
     }
 
     private static long CacheSize(HighlightedDocument document) {
@@ -295,7 +298,12 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
             }
             finally {
                 try {
-                    _data.Dispose();
+                    try {
+                        _reader.Dispose();
+                    }
+                    finally {
+                        _data.Dispose();
+                    }
                 }
                 finally {
                     try {

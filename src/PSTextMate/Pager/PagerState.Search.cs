@@ -1,7 +1,9 @@
+using System.Runtime.InteropServices;
+
 namespace PSTextMate.Pager;
 
 internal sealed partial class PagerState {
-    private static readonly IComparer<PagerHit> HitOrder = Comparer<PagerHit>.Create(static (left, right) => left.Start.CompareTo(right.Start));
+    private static readonly Comparison<PagerHit> HitOrder = static (left, right) => left.Start.CompareTo(right.Start);
 
     private void IndexSearch(int firstLine = 0) {
         if (firstLine == 0) {
@@ -27,23 +29,43 @@ internal sealed partial class PagerState {
 
     private void IndexBlock(PagerLine row, int first, int last) {
         int from = row.Line.Start;
-        int[]? starts = null;
-        int[]? positions = null;
-        string? joined = null;
-        if (last > first) {
-            starts = new int[last - first + 1];
-            positions = new int[starts.Length];
-            var builder = new StringBuilder();
+        PagerLine final = last == first ? row : ReadLine(last);
+        if (last == first || (_source is not null && final.Offset == row.Offset)) {
+            // A wrapped spool line still owns its original contiguous text: search it in place.
+            int length = final.Line.Start + final.Line.Length - from;
+            IndexBlockContent(row, first, last, row.Document.Text.AsSpan(from, length), null);
+            return;
+        }
+        int rows = last - first + 1;
+        int[]? mapping = null;
+        char[]? joined = null;
+        try {
+            // Store logical starts followed by display offsets in one reusable rental.
+            mapping = ArrayPool<int>.Shared.Rent(checked(rows * 2));
+            int length = 0;
             for (int index = first; index <= last; index++) {
                 PagerLine current = ReadLine(index);
-                HighlightedLine line = current.Line;
-                starts[index - first] = builder.Length;
-                positions[index - first] = checked(current.Offset + line.Start);
-                builder.Append(current.Document.Text.AsSpan(line.Start, line.Length));
+                mapping[index - first] = length;
+                mapping[rows + index - first] = checked(current.Offset + current.Line.Start);
+                length = checked(length + current.Line.Length);
             }
-            joined = builder.ToString();
+            joined = ArrayPool<char>.Shared.Rent(length);
+            for (int index = first; index <= last; index++) {
+                PagerLine current = ReadLine(index);
+                current.Document.Text.AsSpan(current.Line.Start, current.Line.Length)
+                    .CopyTo(joined.AsSpan(mapping[index - first]));
+            }
+            IndexBlockContent(row, first, last, joined.AsSpan(0, length), mapping);
         }
-        ReadOnlySpan<char> text = joined is null ? row.Document.Text.AsSpan(from, row.Line.Length) : joined.AsSpan();
+        finally {
+            if (joined is not null)
+                ArrayPool<char>.Shared.Return(joined, clearArray: true);
+            if (mapping is not null)
+                ArrayPool<int>.Shared.Return(mapping);
+        }
+    }
+
+    private void IndexBlockContent(PagerLine row, int first, int last, ReadOnlySpan<char> text, int[]? mapping) {
         int initialHits = _hits.Count;
         int cursor = 0;
         while (cursor <= text.Length - Query.Length && !HitsTruncated) {
@@ -89,15 +111,16 @@ internal sealed partial class PagerState {
             }
         }
         AddLinkHit();
-        _hits.Sort(initialHits, _hits.Count - initialHits, HitOrder);
+        CollectionsMarshal.AsSpan(_hits)[initialHits..].Sort(HitOrder);
 
         int DisplayOffset(int offset) {
-            if (starts is null)
-                return checked(row.Offset + from + offset);
-            int index = Array.BinarySearch(starts, offset);
+            if (mapping is null)
+                return checked(row.Offset + row.Line.Start + offset);
+            int rows = last - first + 1;
+            int index = Array.BinarySearch(mapping, 0, rows, offset);
             if (index < 0)
                 index = ~index - 1;
-            return positions![index] + offset - starts[index];
+            return mapping[rows + index] + offset - mapping[index];
         }
 
         void AddLinkHit() {

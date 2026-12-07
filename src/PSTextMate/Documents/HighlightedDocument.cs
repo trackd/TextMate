@@ -34,10 +34,10 @@ public sealed class HighlightedDocument {
     /// <summary>The largest line number shown in the gutter, which sizes it.</summary>
     public int LineNumberTotal => _lineNumbers is null ? Math.Max(1, LineCount) : _lineNumberTotal;
 
-    internal HighlightedDocument(string source, string language, string theme, bool lineNumbers, StyledRange[] ranges, HighlightedLine[] lines, long limitExceededCount, string? text = null, HighlightingSnapshot? catalog = null, PlacedImage[]? images = null, int[]? sourceLineNumbers = null, int lineNumberTotal = 0) {
+    internal HighlightedDocument(string source, string language, string theme, bool lineNumbers, StyledRange[] ranges, HighlightedLine[] lines, long limitExceededCount, string? text = null, HighlightingSnapshot? catalog = null, PlacedImage[]? images = null, int[]? sourceLineNumbers = null) {
         if (sourceLineNumbers is not null && sourceLineNumbers.Length == lines.Length) {
             _lineNumbers = sourceLineNumbers;
-            _lineNumberTotal = Math.Max(Math.Max(1, lineNumberTotal), sourceLineNumbers.Max());
+            _lineNumberTotal = Math.Max(1, sourceLineNumbers.Max());
         }
         Catalog = catalog ?? HighlightingExtensions.Snapshot;
         Source = source;

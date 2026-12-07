@@ -6,6 +6,25 @@ namespace PSTextMate.Tests;
 
 public sealed class StreamingPagerTests {
     [Fact]
+    public void Spool_ColdReadsPreserveUnicodeLinksWhileAppendingAndEvictingCachedRows() {
+        using var spool = new PagerSpool();
+        string prefix = "https://example.org/" + new string('x', 43) + "🦊/";
+        for (int index = 0; index < 130; index++) {
+            string link = index % 2 == 0 ? prefix + index : string.Empty;
+            spool.Append(VT.Parse($"\u001b]8;;{link}\u001b\\row {index}\u001b]8;;\u001b\\"));
+            if (index > 0)
+                Assert.Equal("row 0", spool.ReadLine(0).Document.Text);
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            for (int index = 0; index < 130; index++) {
+                HighlightedDocument row = spool.ReadLine(index).Document;
+                Assert.Equal($"row {index}", row.Text);
+                Assert.Equal(index % 2 == 0 ? prefix + index : null, row.Ranges.Span[0].Style.Hyperlink);
+            }
+        }
+    }
+
+    [Fact]
     public void Frame_HandlesHistoryGrowingPastADigitBoundaryBetweenRefreshAndDraw() {
         using var spool = new PagerSpool();
         spool.Append("first", TextStyle.Plain);
@@ -106,8 +125,7 @@ public sealed class StreamingPagerTests {
         var state = new PagerState(spool);
         state.Resize(9, 8);
         PagerLine first = state.ReadLine(0);
-        Assert.True(first.Document.ShowLineNumbers);
-        Assert.Equal(2, first.Document.LineNumberTotal);
+        Assert.Equal(2, first.LineNumberTotal);
         Assert.Equal(1, first.LineNumber);
         Assert.Equal(0, state.ReadLine(1).LineNumber);
         Assert.Equal("abcd", first.Document.Text.Substring(first.Line.Start, first.Line.Length));
@@ -118,7 +136,7 @@ public sealed class StreamingPagerTests {
         Assert.True(terminal.Contains("2 │"));
         state.Resize(80, 8);
         Assert.Equal(3, state.LineCount);
-        Assert.Equal(1, state.ReadLine(2).Document.GetLineNumber(0));
+        Assert.Equal(1, state.ReadLine(2).LineNumber);
         state.Resize(9, 8);
         Assert.True(state.LineCount > 3);
     }
@@ -129,7 +147,7 @@ public sealed class StreamingPagerTests {
         spool.Append(SyntaxHighlighter.Highlight(string.Join('\n', Enumerable.Repeat("abcd", 12)), "csharp", lineNumbers: true));
         spool.SetWidth(8);
         PagerLine first = spool.ReadLine(0);
-        Assert.Equal(12, first.Document.LineNumberTotal);
+        Assert.Equal(12, first.LineNumberTotal);
         Assert.Equal(3, first.Line.Length);
         Assert.Equal(0, spool.ReadLine(1).LineNumber);
         Assert.Equal(2, spool.ReadLine(2).LineNumber);
