@@ -79,14 +79,17 @@ public static class DocumentPresentation {
         }
         if (!needsNormalization && !wrap)
             return document.WithIdentityPresentation().WithLayoutContext(document, options);
-        var builder = new PresentedTextBuilder();
-        foreach (StyledRange range in document.Ranges.Span) {
-            builder.Append(document.Text.AsSpan(builder.SourcePosition, range.Start - builder.SourcePosition), PresentedTextBuilder.Plain);
-            builder.Append(document.Text.AsSpan(range.Start, range.Length), range.Style);
-            builder.SourcePosition = range.Start + range.Length;
+        HighlightedDocument expanded = document;
+        if (needsNormalization) {
+            var builder = new PresentedTextBuilder();
+            foreach (StyledRange range in document.Ranges.Span) {
+                builder.Append(document.Text.AsSpan(builder.SourcePosition, range.Start - builder.SourcePosition), PresentedTextBuilder.Plain);
+                builder.Append(document.Text.AsSpan(range.Start, range.Length), range.Style);
+                builder.SourcePosition = range.Start + range.Length;
+            }
+            builder.Append(document.Text.AsSpan(builder.SourcePosition), PresentedTextBuilder.Plain);
+            expanded = builder.Build(document);
         }
-        builder.Append(document.Text.AsSpan(builder.SourcePosition), PresentedTextBuilder.Plain);
-        HighlightedDocument expanded = builder.Build(document);
         if (!wrap) {
             foreach (HighlightedLine line in expanded.Lines.Span) {
                 if (TerminalCells.Measure(expanded.Text.AsSpan(line.Start, line.Length)) > contentWidth) {

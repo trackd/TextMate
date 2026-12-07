@@ -132,8 +132,8 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
     }
 
     private void Emit(string source, string token, bool extension) {
-        HighlightedDocument document = SyntaxHighlighter.Highlight(source, token, Theme, extension,
-            LineNumbers.IsPresent, _cancellation.Token);
+        HighlightedDocument document = SyntaxHighlighter.HighlightForPresentation(source, token, Theme, extension,
+            LineNumbers.IsPresent, UseAlternate, _cancellation.Token);
         if (document.LimitExceededCount != 0)
             WriteWarning($"Highlighting reached the regex work limit {document.LimitExceededCount} times; some styles may be incomplete.");
         // Text and native outputs are laid out again at the width available when they are displayed.

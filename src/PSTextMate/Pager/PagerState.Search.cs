@@ -73,8 +73,9 @@ internal sealed partial class PagerState {
             if (match < 0)
                 break;
             cursor += match;
-            int start = DisplayOffset(cursor);
-            AddSearchHit(start, DisplayOffset(cursor + Query.Length - 1) - start + 1);
+            int start = DisplayOffset(cursor, out int line);
+            int length = mapping is null ? Query.Length : DisplayOffset(cursor + Query.Length - 1, out _) - start + 1;
+            AddSearchHit(line, start, length);
             cursor += Query.Length;
         }
 
@@ -83,6 +84,7 @@ internal sealed partial class PagerState {
         string? link = null;
         int linkStart = 0;
         int linkEnd = 0;
+        int linkLine = first;
         for (int index = first; index <= last && !HitsTruncated; index++) {
             PagerLine current = ReadLine(index);
             int endOfLine = current.Line.Start + current.Line.Length;
@@ -102,6 +104,7 @@ internal sealed partial class PagerState {
                         link = target;
                         linkStart = start;
                         linkEnd = end;
+                        linkLine = index;
                     }
                 }
                 else {
@@ -113,13 +116,26 @@ internal sealed partial class PagerState {
         AddLinkHit();
         CollectionsMarshal.AsSpan(_hits)[initialHits..].Sort(HitOrder);
 
-        int DisplayOffset(int offset) {
-            if (mapping is null)
+        int DisplayOffset(int offset, out int line) {
+            if (mapping is null) {
+                // Spool rows share contiguous text. Locate within this logical line, not the disk-wide index.
+                int low = first;
+                int high = last + 1;
+                while (low + 1 < high) {
+                    int middle = low + ((high - low) / 2);
+                    if (ReadLine(middle).Line.Start <= row.Line.Start + offset)
+                        low = middle;
+                    else
+                        high = middle;
+                }
+                line = low;
                 return checked(row.Offset + row.Line.Start + offset);
+            }
             int rows = last - first + 1;
             int index = Array.BinarySearch(mapping, 0, rows, offset);
             if (index < 0)
                 index = ~index - 1;
+            line = first + index;
             return mapping[rows + index] + offset - mapping[index];
         }
 
@@ -134,15 +150,15 @@ internal sealed partial class PagerState {
                 if (hit.Start < end && hit.Start + hit.Length > start)
                     return;
             }
-            AddSearchHit(start, end - start);
+            AddSearchHit(linkLine, start, end - start);
         }
     }
 
-    private void AddSearchHit(int start, int length) {
+    private void AddSearchHit(int line, int start, int length) {
         if (_hits.Count == 100000) {
             HitsTruncated = true;
             return;
         }
-        _hits.Add(new(LineAt(start), start, length));
+        _hits.Add(new(line, start, length));
     }
 }

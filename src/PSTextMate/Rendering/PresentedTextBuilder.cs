@@ -158,7 +158,22 @@ internal sealed class PresentedTextBuilder {
         string text = _text.ToString();
         var lines = new HighlightedLine[LineCount];
         int lineIndex = 0;
-        var ranges = new List<StyledRange>(_ranges.Count);
+        // A style run may cross line breaks. Count its nonempty pieces so the immutable result
+        // needs one exact array, rather than a second growing list followed by an array copy.
+        int rangeCount = 0;
+        foreach (StyledRange range in _ranges) {
+            ReadOnlySpan<char> run = text.AsSpan(range.Start, range.Length);
+            while (!run.IsEmpty) {
+                int separator = run.IndexOfAny('\r', '\n');
+                if (separator != 0)
+                    rangeCount++;
+                if (separator < 0)
+                    break;
+                run = run[(separator + 1)..];
+            }
+        }
+        StyledRange[] ranges = rangeCount == 0 ? [] : new StyledRange[rangeCount];
+        int outputRange = 0;
         int start = 0;
         int rangeIndex = 0;
         while (start <= text.Length) {
@@ -166,25 +181,25 @@ internal sealed class PresentedTextBuilder {
             if (length < 0)
                 length = text.Length - start;
             int end = start + length;
-            int first = ranges.Count;
+            int first = outputRange;
             while (rangeIndex < _ranges.Count && _ranges[rangeIndex].Start < end) {
                 StyledRange range = _ranges[rangeIndex];
                 int from = Math.Max(start, range.Start);
                 int to = Math.Min(end, range.Start + range.Length);
                 if (to > from)
-                    ranges.Add(new(from, to - from, range.Style));
+                    ranges[outputRange++] = new(from, to - from, range.Style);
                 if (range.Start + range.Length > end)
                     break;
                 rangeIndex++;
             }
-            lines[lineIndex++] = new(start, length, first, ranges.Count - first);
+            lines[lineIndex++] = new(start, length, first, outputRange - first);
             if (end == text.Length)
                 break;
             start = end + (text[end] == '\r' && end + 1 < text.Length && text[end + 1] == '\n' ? 2 : 1);
             while (rangeIndex < _ranges.Count && _ranges[rangeIndex].Start + _ranges[rangeIndex].Length <= start)
                 rangeIndex++;
         }
-        return original.WithPresentation(text, [.. ranges], lines, _images?.ToArray(),
+        return original.WithPresentation(text, ranges, lines, _images?.ToArray(),
             lineNumbers?.Length == lines.Length ? lineNumbers : null);
     }
 }

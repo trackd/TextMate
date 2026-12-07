@@ -68,8 +68,8 @@ internal sealed class VTParser {
         int cursor = 0;
         while (cursor < text.Length) {
             int start = cursor;
-            while (cursor < text.Length && !char.IsControl(text[cursor]))
-                cursor++;
+            int controlIndex = TerminalText.IndexOfControl(text[cursor..]);
+            cursor = controlIndex < 0 ? text.Length : cursor + controlIndex;
             if (cursor > start) {
                 ReadOnlySpan<char> run = text[start..cursor];
                 _builder.Append(run, CurrentStyle);
