@@ -13,10 +13,10 @@ Syntax highlighting, rich Markdown and a built-in pager for PowerShell. Read sou
 
 Requires **PowerShell 7.6 or newer**. Works on Windows, Linux and macOS.
 
-Use UTF-8 console output for Unicode icons and borders. TextMate checks the console encoding once during module import and warns when it is not UTF-8; it does not change your settings. To enable UTF-8 for the current console session:
+Use UTF-8 for Unicode icons and borders. TextMate checks the console encoding once during module import and warns when it is not UTF-8; it does not change your settings. Add this to your PowerShell profile (`$PROFILE`), before importing TextMate, to configure UTF-8 for console input, console output, and text sent to native commands:
 
 ```powershell
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
 ```
 
 ```powershell

@@ -47,7 +47,7 @@ $consoleEncoding = [Console]::OutputEncoding
 if (-not [Console]::IsOutputRedirected -and $consoleEncoding.CodePage -ne 65001) {
     Write-Warning (
         "TextMate detected non-UTF-8 console output encoding '$($consoleEncoding.WebName)' (code page $($consoleEncoding.CodePage)). " +
-        'Unicode characters, icons, and borders may be degraded. To use UTF-8 in this session, run: ' +
-        '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)'
+        'Unicode characters, icons, and borders may be degraded. Add this to your PowerShell profile ($PROFILE), before importing TextMate: ' +
+        '$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = [System.Text.UTF8Encoding]::new()'
     )
 }

@@ -46,7 +46,8 @@ Describe 'Module import encoding warning' {
         $result = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
         $result.ImportWarnings | Should -Be 1
         $result.Message | Should -Match '20127'
-        $result.Message | Should -Match ([regex]::Escape('[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)'))
+        $result.Message | Should -Match ([regex]::Escape('PowerShell profile ($PROFILE), before importing TextMate'))
+        $result.Message | Should -Match ([regex]::Escape('$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = [System.Text.UTF8Encoding]::new()'))
         $result.RepeatWarnings | Should -Be 0
         $result.CommandWarnings | Should -Be 0
         $result.PagerWarnings | Should -Be 0
