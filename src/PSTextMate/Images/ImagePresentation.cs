@@ -155,7 +155,7 @@ public sealed class ImagePresentation : IImagePresentation {
             ? TerminalImageWriter.Kitty(bytes, columns, rows, sizing)
             : TerminalImageWriter.InlineImage(bytes, pixels.Width, pixels.Height, pixels: true);
         // Reserve the rectangle. Outputs that cannot draw graphics show it as blank space below the image's label.
-        var builder = new PresentedTextBuilder();
+        using var builder = new PresentedTextBuilder();
         for (int row = 0; row < rows; row++) {
             if (row > 0)
                 builder.NewLine();
@@ -249,7 +249,7 @@ public sealed class ImagePresentation : IImagePresentation {
             if (imageWidth < 1 || imageWidth > width || imageHeight < 1 || imageHeight > height)
                 return fallback;
             ReadOnlyMemory<char> payload = parsed!.Payload;
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             builder.Append(fallback);
             int rows = Math.Max(fallback.LineCount, imageHeight);
             for (int row = fallback.LineCount; row < rows; row++) {
@@ -290,7 +290,7 @@ public sealed class ImagePresentation : IImagePresentation {
     }
     /// <summary>Reads Blocks true-color SGR spans without per-cell strings.</summary>
     internal static HighlightedDocument? Parse(HighlightedDocument document, string text) {
-        var builder = new PresentedTextBuilder();
+        using var builder = new PresentedTextBuilder();
         var style = new TextStyle(-1, -1, TextDecoration.None);
         int start = 0;
         for (int position = 0; position < text.Length; position++) {

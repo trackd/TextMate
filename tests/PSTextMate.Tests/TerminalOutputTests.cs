@@ -74,7 +74,7 @@ public sealed class TerminalOutputTests {
 
     [Fact]
     public void Parser_RetainsStyleAcrossRecordsAndReflowsWithoutReparsingEscapes() {
-        var parser = new VTParser();
+        using var parser = new VTParser();
         parser.Append("\u001b[32mfirst\n");
         parser.Append("second long line\u001b[0m");
         HighlightedDocument document = parser.Build("original ANSI input");

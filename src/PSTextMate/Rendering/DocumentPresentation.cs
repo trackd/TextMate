@@ -81,7 +81,7 @@ public static class DocumentPresentation {
             return document.WithIdentityPresentation().WithLayoutContext(document, options);
         HighlightedDocument expanded = document;
         if (needsNormalization) {
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             foreach (StyledRange range in document.Ranges.Span) {
                 builder.Append(document.Text.AsSpan(builder.SourcePosition, range.Start - builder.SourcePosition), PresentedTextBuilder.Plain);
                 builder.Append(document.Text.AsSpan(range.Start, range.Length), range.Style);
@@ -102,7 +102,7 @@ public static class DocumentPresentation {
             return expanded.WithLayoutContext(document, options);
         // Continuation rows keep the gutter of their source line blank, so numbers always identify source lines
         // and the gutter width depends only on the source line count.
-        var folded = new PresentedTextBuilder();
+        using var folded = new PresentedTextBuilder();
         var lineNumbers = new List<int>(expanded.LineCount);
         for (int index = 0; index < expanded.LineCount; index++) {
             HighlightedLine line = expanded.Lines.Span[index];

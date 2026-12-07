@@ -8,7 +8,7 @@ public sealed class PerformanceRegressionTests {
     [InlineData("a\n\nbc\n", new int[] { 1, 0, 1, 0 })]
     [InlineData("\r\na\r\nb", new int[] { 0, 1, 1 })]
     public void Builder_SplitsStyledRangesAtNonemptyLines(string text, int[] counts) {
-        var builder = new PresentedTextBuilder();
+        using var builder = new PresentedTextBuilder();
         var style = new TextStyle(0x123456, -1, TextDecoration.Bold);
         builder.Append(text, style);
         HighlightedDocument document = builder.Build(SyntaxHighlighter.PlainText(text));
@@ -37,8 +37,12 @@ public sealed class PerformanceRegressionTests {
         long before = GC.GetAllocatedBytesForCurrentThread();
         HighlightedDocument result = VT.Parse(ansi);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.InRange(allocated, 1, 3_000_000);
+        Assert.InRange(allocated, 1, 700_000);
         Assert.Equal(source, result.Text);
+        Assert.Equal(ansi, result.Source);
+        Assert.Equal("plaintext", result.Language);
+        Assert.Equal("DarkPlus", result.Theme);
+        Assert.False(result.ShowLineNumbers);
         Assert.NotEmpty(result.Ranges.ToArray());
     }
 
@@ -116,7 +120,7 @@ public sealed class PerformanceRegressionTests {
         long before = GC.GetAllocatedBytesForCurrentThread();
         HighlightedDocument result = DocumentPresentation.Prepare(document, new RendererOptions(Width: 40));
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.InRange(allocated, 1, 4_500_000);
+        Assert.InRange(allocated, 1, 800_000);
         Assert.Equal(source, result.Source);
         Assert.Equal(document.ToPlainText().Replace("\n", ""), result.ToPlainText().Replace("\n", ""));
         Assert.True(result.LineCount > document.LineCount);

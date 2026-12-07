@@ -26,7 +26,7 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
         // The tree is read-only. Serialize its per-document code cache without retaining documents globally.
         lock (parsed) {
             Images.ImagePresentation.BeginRender(document);
-            var worker = new Worker(document, options, parsed);
+            using var worker = new Worker(document, options, parsed);
             worker.Blocks(parsed.Blocks);
             return worker.Build();
         }
@@ -37,10 +37,11 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
     [GeneratedRegex("(?<name>src|alt)\\s*=\\s*(?:\"(?<value>[^\"]*)\"|'(?<value>[^']*)'|(?<value>[^\\s>]+))", RegexOptions.IgnoreCase)]
     private static partial Regex ImageAttribute();
 
-    private sealed class Worker {
+    private sealed class Worker : IDisposable {
         private readonly HighlightedDocument _original;
         private readonly RendererOptions _options;
-        private readonly PresentedTextBuilder _output = new();
+        private readonly PresentedTextBuilder _output;
+        public void Dispose() => _output.Dispose();
         private readonly ContentStyleResolver _styles;
         private readonly int _width;
         private readonly ParsedDocument _parsed;
@@ -52,6 +53,7 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
             _width = options.Width > 0 ? options.Width : 80;
             _styles = new ContentStyleResolver(original);
             _parsed = parsed;
+            _output = new PresentedTextBuilder();
         }
 
         internal HighlightedDocument Build() => _output.Build(_original);
@@ -89,11 +91,12 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
                 case CodeBlock code:
                     Code(code, "code", indent);
                     break;
-                case QuoteBlock quote:
-                    var child = new Worker(_original, _options with { Width = Math.Max(8, _width - indent - 2) }, _parsed);
+                case QuoteBlock quote: {
+                    using var child = new Worker(_original, _options with { Width = Math.Max(8, _width - indent - 2) }, _parsed);
                     child.Blocks(quote);
                     Box(child.Build(), "quote", indent);
                     break;
+                }
                 case ListBlock list:
                     List(list, indent);
                     break;
@@ -116,7 +119,7 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
         }
 
         private HighlightedDocument InlineDocument(ContainerInline? container, TextStyle style, int indent = 0) {
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             if (container is not null)
                 Inlines(container, builder, style, indent);
             return builder.Build(_original);
@@ -334,7 +337,7 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
             foreach (TableRow row in table) {
                 var cells = new HighlightedDocument[columns];
                 for (int column = 0; column < columns; column++) {
-                    var builder = new PresentedTextBuilder();
+                    using var builder = new PresentedTextBuilder();
                     if (column < row.Count && row[column] is TableCell cell) {
                         foreach (Block block in cell) {
                             if (builder.Length > 0)
@@ -440,7 +443,7 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
                     else
                         source = attribute.Groups["value"].Value;
                 }
-                var text = new PresentedTextBuilder();
+                using var text = new PresentedTextBuilder();
                 text.Append("🖼️ Image: " + alt, Style(ContentRole.Image, TextDecoration.Underline, source));
                 if (DocumentPresentation.Image(_original, source, ImageOptions(text.LineCount, indent)) is { } picture) {
                     text.NewLine();

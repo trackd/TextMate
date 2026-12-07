@@ -325,7 +325,7 @@ public sealed class StreamingPagerTests {
         var terminal = new ControlledTerminal { Graphics = new(true, 2, 4) };
         using var session = new StreamingPager(CancellationToken.None, terminal);
         static HighlightedDocument image(string marker) {
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             builder.Append("before\n", TextStyle.Plain);
             builder.AddImage(builder.Length, new TerminalImage(3, 2,
                 (VT.SixelStart + marker + VT.StringTerminator).AsMemory()));

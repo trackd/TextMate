@@ -134,7 +134,7 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
                 _wrote = true;
                 return;
             }
-            var parser = new VTParser(_style);
+            using var parser = new VTParser(_style);
             parser.Append(text);
             HighlightedDocument document = parser.Build(text);
             _style = parser.CurrentStyle;

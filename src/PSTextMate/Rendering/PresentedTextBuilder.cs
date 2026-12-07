@@ -1,12 +1,18 @@
 namespace PSTextMate.Rendering;
 
-internal sealed class PresentedTextBuilder {
+/// <summary>Owns pooled scratch until disposal; every built document owns independent immutable storage.</summary>
+internal sealed class PresentedTextBuilder : IDisposable {
     private List<PlacedImage>? _images;
-    internal void AddImage(int offset, TerminalImage image, bool syntheticRows = false) =>
+    internal void AddImage(int offset, TerminalImage image, bool syntheticRows = false) {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         (_images ??= []).Add(new(offset, image) { HasSyntheticRows = syntheticRows });
+    }
     internal static readonly TextStyle Plain = new(-1, -1, TextDecoration.None);
-    private readonly StringBuilder _text = new();
-    private readonly List<StyledRange> _ranges = [];
+    private readonly TextBufferWriter _text = new();
+    private const int MaximumPooledRanges = 65536;
+    private StyledRange[] _ranges = [];
+    private int _rangeCount;
+    private bool _disposed;
     private bool _skipLineFeed;
     internal int SourcePosition { get; set; }
     internal int Length => _text.Length;
@@ -21,7 +27,7 @@ internal sealed class PresentedTextBuilder {
     internal void Append(ReadOnlySpan<char> text, TextStyle style) {
         int start = _text.Length;
         if (!_skipLineFeed && text.IndexOfAny('\r', '\t') < 0 && !TerminalText.HasControls(text)) {
-            _text.Append(text);
+            _text.Write(text);
             int lines = text.Count('\n');
             if (lines != 0) {
                 LineCount += lines;
@@ -37,20 +43,20 @@ internal sealed class PresentedTextBuilder {
             }
             _skipLineFeed = false;
             if (character == '\r') {
-                _text.Append('\n');
+                _text.Write('\n');
                 LineCount++;
                 _lineStart = _text.Length;
                 _skipLineFeed = true;
             }
             else if (character == '\t') {
                 // Tab stops are columns, as in an editor: a tab after "ab" advances two cells, not four.
-                _text.Append(' ', TabSize - (CurrentColumn() % TabSize));
+                WriteRepeated(' ', TabSize - (CurrentColumn() % TabSize));
             }
             else if (character != '\n' && char.IsControl(character)) {
-                _text.Append(TerminalText.Visible(character));
+                _text.Write(TerminalText.Visible(character));
             }
             else {
-                _text.Append(character);
+                _text.Write(character);
                 if (character == '\n') {
                     LineCount++;
                     _lineStart = _text.Length;
@@ -68,16 +74,7 @@ internal sealed class PresentedTextBuilder {
         }
         int length = _text.Length - _columnAt;
         if (length > 0) {
-            char[]? rented = null;
-            Span<char> buffer = length <= 256 ? stackalloc char[256] : (rented = ArrayPool<char>.Shared.Rent(length));
-            try {
-                _text.CopyTo(_columnAt, buffer, length);
-                _column += TerminalCells.Measure(buffer[..length]);
-            }
-            finally {
-                if (rented is not null)
-                    ArrayPool<char>.Shared.Return(rented);
-            }
+            _column += TerminalCells.Measure(_text.WrittenSpan.Slice(_columnAt, length));
             _columnAt = _text.Length;
         }
         return _column;
@@ -89,20 +86,50 @@ internal sealed class PresentedTextBuilder {
             return;
         int start = _text.Length;
         _skipLineFeed = false;
-        _text.Append(character, count);
+        WriteRepeated(character, count);
         AddRange(start, count, style);
+    }
+
+    private void WriteRepeated(char character, int count) {
+        _text.GetSpan(count)[..count].Fill(character);
+        _text.Advance(count);
     }
 
     private void AddRange(int start, int length, TextStyle style) {
         if (length == 0)
             return;
-        if (_ranges.Count > 0 && _ranges[^1].Style == style && _ranges[^1].Start + _ranges[^1].Length == start) {
-            StyledRange previous = _ranges[^1];
-            _ranges[^1] = previous with { Length = previous.Length + length };
+        if (_rangeCount > 0 && _ranges[_rangeCount - 1].Style == style && _ranges[_rangeCount - 1].Start + _ranges[_rangeCount - 1].Length == start) {
+            StyledRange previous = _ranges[_rangeCount - 1];
+            _ranges[_rangeCount - 1] = previous with { Length = previous.Length + length };
         }
         else {
-            _ranges.Add(new(start, length, style));
+            if (_rangeCount == _ranges.Length) {
+                int capacity = Math.Max(16, checked(_rangeCount * 2));
+                // Oversized style buffers are temporary allocations, not retained in the shared pool.
+                StyledRange[] replacement = capacity <= MaximumPooledRanges
+                    ? ArrayPool<StyledRange>.Shared.Rent(capacity) : new StyledRange[capacity];
+                _ranges.AsSpan(0, _rangeCount).CopyTo(replacement);
+                ReturnRanges();
+                _ranges = replacement;
+            }
+            _ranges[_rangeCount++] = new(start, length, style);
         }
+    }
+
+    private void ReturnRanges() {
+        if (_ranges.Length is > 0 and <= MaximumPooledRanges)
+            ArrayPool<StyledRange>.Shared.Return(_ranges, clearArray: true);
+    }
+
+    public void Dispose() {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _text.Dispose();
+        ReturnRanges();
+        _ranges = [];
+        _rangeCount = 0;
+        _images = null;
     }
 
     internal void Append(HighlightedDocument document) {
@@ -155,13 +182,14 @@ internal sealed class PresentedTextBuilder {
 
     /// <param name="lineNumbers">Source line number per built line; 0 marks a wrapped continuation.</param>
     internal HighlightedDocument Build(HighlightedDocument original, int[]? lineNumbers) {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         string text = _text.ToString();
         var lines = new HighlightedLine[LineCount];
         int lineIndex = 0;
         // A style run may cross line breaks. Count its nonempty pieces so the immutable result
         // needs one exact array, rather than a second growing list followed by an array copy.
         int rangeCount = 0;
-        foreach (StyledRange range in _ranges) {
+        foreach (StyledRange range in _ranges.AsSpan(0, _rangeCount)) {
             ReadOnlySpan<char> run = text.AsSpan(range.Start, range.Length);
             while (!run.IsEmpty) {
                 int separator = run.IndexOfAny('\r', '\n');
@@ -182,7 +210,7 @@ internal sealed class PresentedTextBuilder {
                 length = text.Length - start;
             int end = start + length;
             int first = outputRange;
-            while (rangeIndex < _ranges.Count && _ranges[rangeIndex].Start < end) {
+            while (rangeIndex < _rangeCount && _ranges[rangeIndex].Start < end) {
                 StyledRange range = _ranges[rangeIndex];
                 int from = Math.Max(start, range.Start);
                 int to = Math.Min(end, range.Start + range.Length);
@@ -196,7 +224,7 @@ internal sealed class PresentedTextBuilder {
             if (end == text.Length)
                 break;
             start = end + (text[end] == '\r' && end + 1 < text.Length && text[end + 1] == '\n' ? 2 : 1);
-            while (rangeIndex < _ranges.Count && _ranges[rangeIndex].Start + _ranges[rangeIndex].Length <= start)
+            while (rangeIndex < _rangeCount && _ranges[rangeIndex].Start + _ranges[rangeIndex].Length <= start)
                 rangeIndex++;
         }
         return original.WithPresentation(text, ranges, lines, _images?.ToArray(),
