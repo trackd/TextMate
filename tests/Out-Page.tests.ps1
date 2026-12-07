@@ -8,6 +8,24 @@ BeforeAll {
 }
 
 Describe 'Out-Page' {
+    It 'Preserves rich content and order between separate object formatting groups' {
+        $check = {
+            param($moduleFile)
+            Import-Module $moduleFile -ErrorAction Stop
+            & {
+                [pscustomobject]@{ Before = 'FIRST-MARKER' }
+                [PSTextMate.Composition.TextContent]::Text('RICH-MARKER').Panel('Rich panel')
+                'STRING-MARKER'
+                [pscustomobject]@{ After = 'LAST-MARKER' }
+            } | Out-Page
+        }
+        $moduleFile = Join-Path $PSScriptRoot '../output/TextMate.psd1'
+        $output = & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile
+        $LASTEXITCODE | Should -Be 0
+        $text = $output -join "`n"
+        $text | Should -Match '(?s)FIRST-MARKER.*Rich panel.*RICH-MARKER.*STRING-MARKER.*After.*LAST-MARKER'
+    }
+
     It 'Writes redirected pipeline input before the producer completes' {
         $releaseFile = Join-Path $TestDrive 'release.txt'
         $moduleFile = Join-Path $PSScriptRoot '../output/TextMate.psd1'
@@ -86,6 +104,44 @@ namespace TextMateTests {
 
         $help = Get-Help Out-Page -Full
         $help.Synopsis | Should -Not -BeNullOrEmpty
+    }
+
+    It 'Preserves formatter styles without changing the producer rendering preference <Rendering>' -TestCases @(
+        @{ Rendering = 'Host' }
+        @{ Rendering = 'PlainText' }
+    ) {
+        param($Rendering)
+        $check = {
+            param($moduleFile, $rendering, $resultFile)
+            Import-Module $moduleFile -ErrorAction Stop
+            $PSStyle.OutputRendering = $rendering
+            $producerModes = [Collections.Generic.List[string]]::new()
+            & {
+                foreach ($number in 1..2) {
+                    $producerModes.Add($PSStyle.OutputRendering.ToString())
+                    $item = [pscustomobject]@{ Number = $number }
+                    # The getter runs inside the real PowerShell formatter, including its buffered End call.
+                    $item | Add-Member -MemberType ScriptProperty -Name FormatterRendering -Value {
+                        $PSStyle.OutputRendering.ToString()
+                    }
+                    $item
+                }
+            } | Out-Page
+            [pscustomobject]@{
+                ProducerModes = @($producerModes)
+                After = $PSStyle.OutputRendering.ToString()
+            } | ConvertTo-Json -Compress | Set-Content -LiteralPath $resultFile
+        }
+        $moduleFile = Join-Path $PSScriptRoot '../output/TextMate.psd1'
+        $resultFile = Join-Path $TestDrive "$Rendering.json"
+        $output = & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile, $Rendering, $resultFile
+        $LASTEXITCODE | Should -Be 0
+        $text = $output -join "`n"
+        $text | Should -Match 'FormatterRendering'
+        [regex]::Matches($text, '\bAnsi\b').Count | Should -Be 2
+        $result = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
+        $result.ProducerModes | Should -Be @($Rendering, $Rendering)
+        $result.After | Should -BeExactly $Rendering
     }
 
     It 'Decodes ANSI from <Kind> input before redirecting it as plain text' -TestCases @(
