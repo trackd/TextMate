@@ -211,14 +211,20 @@ public sealed class StreamingPagerTests {
     [Fact]
     public void Spool_PlainAppendUsesSpansWithoutIntermediateDocumentsOrAllocations() {
         using var spool = new PagerSpool();
-        for (int index = 0; index < 100; index++)
-            spool.Append("row", TextStyle.Plain);
+        AppendBatch(spool);
+        AppendBatch(spool);
         long before = GC.GetAllocatedBytesForCurrentThread();
+        AppendBatch(spool);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(3000, spool.LineCount);
+        Assert.Equal("row", spool.ReadLine(2999).Document.Text);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void AppendBatch(PagerSpool spool) {
+        // Use the same non-inlined batch for warmup and measurement.
         for (int index = 0; index < 1000; index++)
             spool.Append("row", TextStyle.Plain);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
-        Assert.Equal(1100, spool.LineCount);
-        Assert.Equal("row", spool.ReadLine(1099).Document.Text);
     }
 
     [Fact]
