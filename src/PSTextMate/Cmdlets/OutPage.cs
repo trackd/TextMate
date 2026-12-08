@@ -7,7 +7,6 @@ namespace PSTextMate.Commands;
 public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
     // PSStyle.Instance is process-wide; each formatter must restore the value it actually inherited.
     private static readonly Lock FormatterGate = new();
-    private readonly CancellationTokenSource _cancellation = new();
     private SteppablePipeline? _formatter;
     private StreamingPager? _pager;
     private HighlightedDocument? _pendingDocument;
@@ -46,7 +45,7 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
         if (_closed || InputObject?.BaseObject is not { } value)
             return;
         try {
-            _cancellation.Token.ThrowIfCancellationRequested();
+            PipelineStopToken.ThrowIfCancellationRequested();
             if (_pendingDocument is { } pending) {
                 _pendingDocument = null;
                 Emit(pending);
@@ -79,7 +78,7 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
     }
 
     // The pager ended while this command was not being stopped: the user quit before the input finished.
-    private bool ClosedByUser => _pager is not null && !_cancellation.IsCancellationRequested;
+    private bool ClosedByUser => _pager is not null && !PipelineStopToken.IsCancellationRequested;
 
     private void StopUpstreamCommands() {
         if (PipelineControl.CreateStopUpstream(this) is { } stop)
@@ -131,7 +130,7 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
 
     private void Emit(string text) {
         if (!_redirected) {
-            (_pager ??= new StreamingPager(_cancellation.Token)).Append(text);
+            (_pager ??= new StreamingPager(PipelineStopToken)).Append(text);
         }
         else {
             if (!TerminalText.HasControls(text) && !text.AsSpan().Contains('\t') && !text.AsSpan().Contains('\r')) {
@@ -157,7 +156,7 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
         if (_redirected)
             WriteRedirected(document);
         else
-            (_pager ??= new StreamingPager(_cancellation.Token)).Append(document);
+            (_pager ??= new StreamingPager(PipelineStopToken)).Append(document);
         _wrote = true;
     }
 
@@ -172,7 +171,7 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
             if (_closed)
                 return;
             if (_pendingDocument is { } document) {
-                TextPager.Show(document, cancellationToken: _cancellation.Token);
+                TextPager.Show(document, cancellationToken: PipelineStopToken);
                 _pendingDocument = null;
             }
             FlushFormatter();
@@ -192,15 +191,6 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
         }
     }
 
-    protected override void StopProcessing() {
-        try {
-            _cancellation.Cancel();
-        }
-        catch (ObjectDisposedException) {
-            // StopProcessing can race with EndProcessing's final cleanup.
-        }
-    }
-
     public void Dispose() {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
@@ -214,7 +204,6 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
             }
             finally {
                 _pager = null;
-                _cancellation.Dispose();
             }
         }
     }
