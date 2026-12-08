@@ -5,6 +5,8 @@ namespace PSTextMate.Commands;
 [Alias("page")]
 [OutputType(typeof(void))]
 public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
+    // PSStyle.Instance is process-wide; each formatter must restore the value it actually inherited.
+    private static readonly Lock FormatterGate = new();
     private readonly CancellationTokenSource _cancellation = new();
     private SteppablePipeline? _formatter;
     private StreamingPager? _pager;
@@ -103,6 +105,11 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
     }
 
     private Array FormatInput(PSObject? input) {
+        lock (FormatterGate)
+            return FormatInputCore(input);
+    }
+
+    private Array FormatInputCore(PSObject? input) {
         OutputRendering previous = PSStyle.Instance.OutputRendering;
         try {
             // Out-String removes styles in Host mode even when the pager owns an interactive terminal.

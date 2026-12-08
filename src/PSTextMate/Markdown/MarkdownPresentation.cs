@@ -46,6 +46,8 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
         private readonly int _width;
         private readonly ParsedDocument _parsed;
         private bool _hasBlock;
+        // Allocate continuation metadata only when Markdown actually wraps.
+        private List<int>? _continuations;
 
         internal Worker(HighlightedDocument original, RendererOptions options, ParsedDocument parsed) {
             _original = original;
@@ -56,7 +58,16 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
             _output = new PresentedTextBuilder();
         }
 
-        internal HighlightedDocument Build() => _output.Build(_original);
+        internal HighlightedDocument Build() {
+            if (_continuations is null)
+                return _output.Build(_original);
+            int[] numbers = new int[_output.LineCount];
+            for (int row = 0; row < numbers.Length; row++)
+                numbers[row] = row + 1;
+            foreach (int row in _continuations)
+                numbers[row] = 0;
+            return _output.Build(_original, numbers);
+        }
 
         private TextStyle Style(ContentRole role, TextDecoration decoration = TextDecoration.None, string? link = null) =>
             _styles.Resolve(role, decoration, link);
@@ -204,8 +215,11 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
                 int end = cursor + line.Length;
                 bool first = true;
                 do {
-                    if (lineIndex > 0 || !first)
+                    if (lineIndex > 0 || !first) {
                         _output.NewLine();
+                        if (!first)
+                            (_continuations ??= []).Add(_output.LineCount - 1);
+                    }
                     _output.AppendRepeated(' ', indent, PresentedTextBuilder.Plain);
                     string marker = first && lineIndex == 0 ? prefix ?? "" : new string(' ', TerminalCells.Measure((prefix ?? "").AsSpan()));
                     if (TerminalCells.Measure(marker) >= columns) {

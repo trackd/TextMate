@@ -8,6 +8,68 @@ BeforeAll {
 }
 
 Describe 'Out-Page' {
+    It 'Serializes formatter rendering overrides across runspaces' {
+        $check = {
+            param($moduleFile, $resultFile)
+            Import-Module $moduleFile -ErrorAction Stop
+            $PSStyle.OutputRendering = 'Host'
+            $entered = [Threading.ManualResetEventSlim]::new()
+            $secondStarted = [Threading.ManualResetEventSlim]::new()
+            $modes = [Collections.Concurrent.ConcurrentQueue[string]]::new()
+            $first = [powershell]::Create()
+            $second = [powershell]::Create()
+            try {
+                $worker = {
+                    param($moduleFile, $entered, $secondStarted, $modes, $number)
+                    Import-Module $moduleFile -ErrorAction Stop
+                    if ($number -eq 2) {
+                        if (-not $entered.Wait(10000)) { throw 'First formatter did not start' }
+                        $secondStarted.Set()
+                    }
+                    $item = [pscustomobject]@{ Number = $number }
+                    $item | Add-Member -MemberType ScriptProperty -Name Rendering -Value {
+                        if ($this.Number -eq 1) {
+                            $entered.Set()
+                            if (-not $secondStarted.Wait(10000)) { throw 'Second pipeline did not start' }
+                            Start-Sleep -Milliseconds 200
+                        }
+                        else {
+                            Start-Sleep -Milliseconds 400
+                        }
+                        $modes.Enqueue($PSStyle.OutputRendering.ToString())
+                        $PSStyle.OutputRendering.ToString()
+                    }.GetNewClosure()
+                    $item | Out-Page
+                }
+                $null = $first.AddScript($worker.ToString()).AddArgument($moduleFile).AddArgument($entered).AddArgument($secondStarted).AddArgument($modes).AddArgument(1)
+                $null = $second.AddScript($worker.ToString()).AddArgument($moduleFile).AddArgument($entered).AddArgument($secondStarted).AddArgument($modes).AddArgument(2)
+                $firstRun = $first.BeginInvoke()
+                $secondRun = $second.BeginInvoke()
+                $null = $first.EndInvoke($firstRun)
+                $null = $second.EndInvoke($secondRun)
+                if ($first.HadErrors -or $second.HadErrors) { throw 'Concurrent pager invocation failed' }
+                [pscustomobject]@{
+                    Modes = @($modes.ToArray())
+                    After = $PSStyle.OutputRendering.ToString()
+                } | ConvertTo-Json -Compress | Set-Content -LiteralPath $resultFile
+            }
+            finally {
+                $first.Dispose()
+                $second.Dispose()
+                $entered.Dispose()
+                $secondStarted.Dispose()
+            }
+        }
+        $moduleFile = Join-Path $PSScriptRoot '../output/TextMate.psd1'
+        $resultFile = Join-Path $TestDrive 'concurrent.json'
+        $null = & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -NonInteractive -Command $check -args $moduleFile, $resultFile
+        $LASTEXITCODE | Should -Be 0
+        $result = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
+        $result.Modes.Count | Should -BeGreaterOrEqual 2
+        @($result.Modes | Where-Object { $_ -ne 'Ansi' }).Count | Should -Be 0
+        $result.After | Should -BeExactly 'Host'
+    }
+
     It 'Preserves rich content and order between separate object formatting groups' {
         $check = {
             param($moduleFile)

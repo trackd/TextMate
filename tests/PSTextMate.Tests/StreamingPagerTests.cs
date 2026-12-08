@@ -5,6 +5,58 @@ using Xunit;
 namespace PSTextMate.Tests;
 
 public sealed class StreamingPagerTests {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Search_MarkdownWrappedLinkHasOneTargetHitAndCrossWrapLabelHit(bool streaming) {
+        HighlightedDocument source = SyntaxHighlighter.Highlight("[abcdefneedle](https://example.org/target)\n\nneed  \nle", "markdown");
+        HighlightedDocument presented = new TextMateView(source).Layout(8);
+        Assert.Equal(0, presented.GetLineNumber(1));
+        using var spool = new PagerSpool();
+        spool.Append(presented);
+        var state = streaming ? new PagerState(spool) : new PagerState(new TextMateView(source));
+        state.Resize(9, 8);
+        state.SetQuery("target");
+        Assert.Single(state.Hits);
+        state.SetQuery("needle");
+        Assert.Single(state.Hits);
+        Assert.Equal(0, state.Hits[0].Line);
+        state.Resize(80, 8);
+        Assert.Single(state.Hits);
+        state.Resize(9, 8);
+        Assert.Single(state.Hits);
+    }
+
+    [Fact]
+    public async Task Spool_LineCountWaitsForAppendLockBeforePublishingWrappedRows() {
+        using var spool = new PagerSpool();
+        spool.SetWidth(8);
+        var gate = (System.Threading.Lock)typeof(PagerSpool)
+            .GetField("_gate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(spool)!;
+        using var started = new ManualResetEventSlim();
+        using var completed = new ManualResetEventSlim();
+        Task<int> read;
+        lock (gate) {
+            spool.Append("abcdefneedle", TextStyle.Plain);
+            read = Task.Run(() => {
+                started.Set();
+                int count = spool.LineCount;
+                completed.Set();
+                return count;
+            });
+            Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.False(completed.Wait(TimeSpan.FromMilliseconds(100)));
+        }
+        Assert.Equal(2, await read.WaitAsync(TimeSpan.FromSeconds(5)));
+        var state = new PagerState(spool);
+        state.Resize(9, 8);
+        state.SetQuery("needle");
+        Assert.Single(state.Hits);
+        spool.Append("abcdefneedle", TextStyle.Plain);
+        state.RefreshSource();
+        Assert.Equal(2, state.Hits.Count);
+    }
+
     [Fact]
     public void Spool_ColdReadsPreserveUnicodeLinksWhileAppendingAndEvictingCachedRows() {
         using var spool = new PagerSpool();

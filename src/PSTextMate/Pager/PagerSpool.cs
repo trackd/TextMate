@@ -68,7 +68,13 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
                 return _cache.Count;
         }
     }
-    public int LineCount => Volatile.Read(ref _count);
+    public int LineCount {
+        get {
+            // IndexLine updates the count for each wrapped row. Expose only completed appends.
+            lock (_gate)
+                return _count;
+        }
+    }
     public int Version => Volatile.Read(ref _version);
 
     private static FileStream CreateFile() => new(Path.Combine(Path.GetTempPath(), "textmate-" + Guid.NewGuid().ToString("N")),
