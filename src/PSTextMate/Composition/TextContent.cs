@@ -42,7 +42,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     public static TextContent Text(string text) => Text(text, TextStyle.Plain);
     public static TextContent Text(string text, TextStyle style) {
         ArgumentNullException.ThrowIfNull(text);
-        var builder = new PresentedTextBuilder();
+        using var builder = new PresentedTextBuilder();
         builder.Append(text, style);
         return FromDocument(builder.Build(SyntaxHighlighter.PlainText(text)).AsReflowable());
     }
@@ -141,7 +141,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
             safe = safe[..TerminalCells.Fit(safe, Math.Max(0, width - 2))];
             int cells = safe.Length == 0 ? 0 : TerminalCells.Measure(safe) + 2;
             int left = TextGeometry.AlignmentOffset(width, cells, alignment);
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             builder.AppendRepeated('─', left, style);
             if (cells > 0) {
                 builder.Append(" ", style);
@@ -156,7 +156,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     private sealed class ProgressContent(long completed, long total, TextStyle style) : TextContent {
         protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
             ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             int filled = TextProgress.Filled(width, completed, total);
             builder.AppendRepeated('█', filled, style);
             builder.AppendRepeated(' ', width - filled, TextStyle.Plain);
@@ -167,7 +167,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     private sealed class RowsContent(TextContent[] children) : TextContent {
         protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
             ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             HighlightedDocument? metadata = null;
             for (int index = 0; index < children.Length; index++) {
                 HighlightedDocument child = children[index].Layout(width, suppressImages);
@@ -202,7 +202,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
                 metadata ??= child;
                 height = Math.Max(height, child.LineCount);
             }
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             for (int row = 0; row < height; row++) {
                 if (row > 0)
                     builder.NewLine();
@@ -220,7 +220,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     private sealed class AlignedContent(TextContent child, TextAlignment alignment) : TextContent {
         protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
             HighlightedDocument document = child.Layout(width, suppressImages);
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             for (int row = 0; row < document.LineCount; row++) {
                 if (row > 0)
                     builder.NewLine();
@@ -233,7 +233,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
     private sealed class StyledContent(TextContent child, TextStyle style) : TextContent {
         protected override HighlightedDocument LayoutCore(int width, bool suppressImages) {
             HighlightedDocument document = child.Layout(width, suppressImages);
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             int cursor = 0;
             foreach (StyledRange range in document.Ranges.Span) {
                 builder.Append(document.Text.AsSpan(cursor, range.Start - cursor), Merge(TextStyle.Plain));
@@ -253,7 +253,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
             int padding = Math.Min(horizontal, width / 2);
             int inner = width - (padding * 2);
             HighlightedDocument document = child.Layout(Math.Max(1, inner), suppressImages);
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             int height = checked(document.LineCount + (vertical * 2));
             for (int row = 0; row < height; row++) {
                 if (row > 0)
@@ -289,7 +289,7 @@ public abstract class TextContent : ITextMateOutput, ITextRenderable {
             int padding = Math.Min(options.HorizontalPadding, inner / 2);
             int contentWidth = inner - (padding * 2);
             HighlightedDocument document = child.Layout(Math.Max(1, contentWidth), suppressImages);
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             ContentLayout.Border(builder, width, options.Header, false, options);
             int height = checked(document.LineCount + (options.VerticalPadding * 2));
             ReadOnlySpan<char> characters = PanelFrame.Characters(options.Border);
@@ -326,7 +326,7 @@ internal static class ContentLayout {
     }
 
     internal static HighlightedDocument Number(HighlightedDocument document, int width, int start, TextStyle style) {
-        var builder = new PresentedTextBuilder();
+        using var builder = new PresentedTextBuilder();
         int total = checked(start + document.LineCount - 1);
         for (int row = 0; row < document.LineCount; row++) {
             if (row > 0)

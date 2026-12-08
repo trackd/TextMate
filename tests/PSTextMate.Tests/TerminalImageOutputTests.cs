@@ -6,7 +6,7 @@ public sealed class TerminalImageOutputTests {
     private const string Payload = "\u001bP0;1q\"1;1;6;8#1;2;100;0;0!6~\u001b\\";
 
     private static HighlightedDocument ImageDocument(bool trailingNewline = true) {
-        var builder = new PresentedTextBuilder();
+        using var builder = new PresentedTextBuilder();
         builder.Append("before\n", TextStyle.Plain);
         builder.AddImage(builder.Length, new TerminalImage(3, 2, Payload.AsMemory()));
         builder.Append("▀▀▀\n▀▀▀" + (trailingNewline ? "\nafter" : ""), TextStyle.Plain);

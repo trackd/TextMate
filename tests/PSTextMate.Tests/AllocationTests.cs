@@ -5,6 +5,50 @@ using Xunit;
 namespace PSTextMate.Tests;
 
 public sealed class AllocationTests {
+    [Theory]
+    [InlineData("Document")]
+    [InlineData("Stream")]
+    [InlineData("PresentedStream")]
+    public void RebuildingWrappedSearch_AllocatesNothingAfterWarmup(string source) {
+        HighlightedDocument document = VT.Parse("\u001b[38;2;12;34;56mneedle line " + new string('x', 120)
+            + "\u001b[0m \u001b]8;;https://example.org/needle-line\u001b\\target\u001b]8;;\u001b\\");
+        using var spool = new PagerSpool();
+        spool.Append(source == "PresentedStream" ? new TextMateView(document).Layout(17) : document);
+        var state = source == "Document" ? new PagerState(new TextMateView(document)) : new PagerState(spool);
+        state.Resize(17, 8);
+        bool alternate = false;
+        void search() {
+            alternate = !alternate;
+            state.SetQuery(alternate ? "needle" : "line");
+        }
+        Assert.Equal(0, Measure(search));
+        Assert.Equal(2, state.Hits.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DecodingHistory_StaysWithinTheOriginalPerRowAllocationBudget(bool numbered) {
+        string text = string.Join('\n', Enumerable.Repeat("needle line xxxx", 1000));
+        HighlightedDocument parsed = VT.Parse(text);
+        var document = new HighlightedDocument(parsed.Source, parsed.Language, parsed.Theme, numbered,
+            parsed.Ranges.ToArray(), parsed.Lines.ToArray(), 0, parsed.Text);
+        using var spool = new PagerSpool();
+        spool.Append(document);
+        for (int pass = 0; pass < 3; pass++) {
+            for (int index = 0; index < 1000; index++)
+                spool.ReadLine(index);
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 1000; index++)
+            spool.ReadLine(index);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        // The shared decoder uses 320 B per row on .NET 10 x64. Allow small runtime noise,
+        // but reject a per-row numbering array or a new BinaryReader for every row.
+        Assert.InRange(allocated, 1, 324_000);
+        Assert.Equal(numbered ? 1000 : 0, spool.ReadLine(999).LineNumberTotal);
+    }
+
     [Fact]
     public void PreparedAndUnsafeSourceWrites_AllocateNothingWithReusableSink() {
         HighlightedDocument source = SyntaxHighlighter.Highlight("Write-Output 'hello'\n\u001b[2Jliteral", lineNumbers: true);

@@ -5,17 +5,226 @@ using Xunit;
 namespace PSTextMate.Tests;
 
 public sealed class StreamingPagerTests {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Search_MarkdownWrappedLinkHasOneTargetHitAndCrossWrapLabelHit(bool streaming) {
+        HighlightedDocument source = SyntaxHighlighter.Highlight("[abcdefneedle](https://example.org/target)\n\nneed  \nle", "markdown");
+        HighlightedDocument presented = new TextMateView(source).Layout(8);
+        Assert.Equal(0, presented.GetLineNumber(1));
+        using var spool = new PagerSpool();
+        spool.Append(presented);
+        var state = streaming ? new PagerState(spool) : new PagerState(new TextMateView(source));
+        state.Resize(9, 8);
+        state.SetQuery("target");
+        Assert.Single(state.Hits);
+        state.SetQuery("needle");
+        Assert.Single(state.Hits);
+        Assert.Equal(0, state.Hits[0].Line);
+        state.Resize(80, 8);
+        Assert.Single(state.Hits);
+        state.Resize(9, 8);
+        Assert.Single(state.Hits);
+    }
+
+    [Fact]
+    public async Task Spool_LineCountWaitsForAppendLockBeforePublishingWrappedRows() {
+        using var spool = new PagerSpool();
+        spool.SetWidth(8);
+        var gate = (System.Threading.Lock)typeof(PagerSpool)
+            .GetField("_gate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(spool)!;
+        using var started = new ManualResetEventSlim();
+        using var completed = new ManualResetEventSlim();
+        Task<int> read;
+        lock (gate) {
+            spool.Append("abcdefneedle", TextStyle.Plain);
+            read = Task.Run(() => {
+                started.Set();
+                int count = spool.LineCount;
+                completed.Set();
+                return count;
+            });
+            Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.False(completed.Wait(TimeSpan.FromMilliseconds(100)));
+        }
+        Assert.Equal(2, await read.WaitAsync(TimeSpan.FromSeconds(5)));
+        var state = new PagerState(spool);
+        state.Resize(9, 8);
+        state.SetQuery("needle");
+        Assert.Single(state.Hits);
+        spool.Append("abcdefneedle", TextStyle.Plain);
+        state.RefreshSource();
+        Assert.Equal(2, state.Hits.Count);
+    }
+
+    [Fact]
+    public void Spool_ColdReadsPreserveUnicodeLinksWhileAppendingAndEvictingCachedRows() {
+        using var spool = new PagerSpool();
+        string prefix = "https://example.org/" + new string('x', 43) + "🦊/";
+        for (int index = 0; index < 130; index++) {
+            string link = index % 2 == 0 ? prefix + index : string.Empty;
+            spool.Append(VT.Parse($"\u001b]8;;{link}\u001b\\row {index}\u001b]8;;\u001b\\"));
+            if (index > 0)
+                Assert.Equal("row 0", spool.ReadLine(0).Document.Text);
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            for (int index = 0; index < 130; index++) {
+                HighlightedDocument row = spool.ReadLine(index).Document;
+                Assert.Equal($"row {index}", row.Text);
+                Assert.Equal(index % 2 == 0 ? prefix + index : null, row.Ranges.Span[0].Style.Hyperlink);
+            }
+        }
+    }
+
+    [Fact]
+    public void Frame_HandlesHistoryGrowingPastADigitBoundaryBetweenRefreshAndDraw() {
+        using var spool = new PagerSpool();
+        spool.Append("first", TextStyle.Plain);
+        var state = new PagerState(spool);
+        state.Resize(80, 8);
+        for (int index = 0; index < 11; index++)
+            spool.Append("arriving", TextStyle.Plain);
+        var terminal = new ControlledTerminal();
+        using var frame = new PagerFrame();
+        frame.Draw(state, terminal);
+        Assert.True(terminal.Contains("12"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Search_FindsWrappedTextAcrossResizeButNotAcrossHardNewlines(bool streaming) {
+        using var spool = new PagerSpool();
+        HighlightedDocument document = VT.Parse("\u001b[38;2;12;34;56mabcdefneedle\u001b[0m\nneed\nle");
+        spool.Append(document);
+        var state = streaming ? new PagerState(spool) : new PagerState(new TextMateView(document));
+        state.Resize(9, 8);
+        state.SetQuery("needle");
+        Assert.Single(state.Hits);
+        Assert.Equal(0, state.Hits[0].Line);
+        var terminal = new ControlledTerminal();
+        using var frame = new PagerFrame();
+        frame.Draw(state, terminal);
+        Assert.True(terminal.Contains("\u001b[0;38;2;12;34;56mabcdef"));
+        Assert.True(terminal.Contains("255;224;138mne"));
+        Assert.True(terminal.Contains("255;224;138medle"));
+        state.Resize(80, 8);
+        Assert.Single(state.Hits);
+        state.Resize(9, 8);
+        Assert.Single(state.Hits);
+        terminal.ClearOutput();
+        state.SetQuery(string.Empty);
+        frame.Draw(state, terminal);
+        Assert.True(terminal.Contains("\u001b[0;38;2;12;34;56mabcdefne"));
+        Assert.True(terminal.Contains("\u001b[0;38;2;12;34;56medle"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Search_RedrawsEveryWrappedRowWhenTheSelectedMatchChanges(bool streaming) {
+        using var spool = new PagerSpool();
+        HighlightedDocument document = VT.Parse("abcdefneedle\nzzzzzzneedle");
+        spool.Append(document);
+        var state = streaming ? new PagerState(spool) : new PagerState(new TextMateView(document));
+        state.Resize(9, 8);
+        state.SetQuery("needle");
+        var terminal = new ControlledTerminal();
+        using var frame = new PagerFrame();
+        frame.Draw(state, terminal);
+        terminal.ClearOutput();
+        state.Handle(new ConsoleKeyInfo('n', ConsoleKey.N, false, false, false));
+        frame.Draw(state, terminal);
+        Assert.Equal(1, state.SelectedHit);
+        Assert.True(terminal.Contains("255;165;0medle"));
+        Assert.True(terminal.Contains("255;224;138medle"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Search_FindsHyperlinkTargetsOnceAndNavigatesToTheirLabels(bool streaming) {
+        using var spool = new PagerSpool();
+        HighlightedDocument document = VT.Parse("head\n\u001b]8;;https://example.org/needle\u001b\\click \u001b[31mhere\u001b]8;;\u001b\\\nplain needle");
+        spool.Append(document);
+        var state = streaming ? new PagerState(spool) : new PagerState(new TextMateView(document));
+        state.Resize(40, 4);
+        state.SetQuery("needle");
+        Assert.Equal(2, state.Hits.Count);
+        Assert.Equal(1, state.Hits[0].Line);
+        Assert.Equal(10, state.Hits[0].Length);
+        state.Handle(new ConsoleKeyInfo('n', ConsoleKey.N, false, false, false));
+        Assert.Equal(2, state.Hits[state.SelectedHit].Line);
+        state.Handle(new ConsoleKeyInfo('N', ConsoleKey.N, true, false, false));
+        Assert.Equal(1, state.Hits[state.SelectedHit].Line);
+        state.SetQuery("click");
+        Assert.Single(state.Hits);
+        state.Resize(9, 8);
+        state.SetQuery("example.org");
+        Assert.Single(state.Hits);
+        if (streaming) {
+            spool.Append(VT.Parse("\u001b]8;;https://example.org/new\u001b\\new label\u001b]8;;\u001b\\"));
+            state.RefreshSource();
+            Assert.Equal(2, state.Hits.Count);
+        }
+    }
+
+    [Fact]
+    public void Spool_PreservesNumberedDocumentGuttersAndContinuationRowsAcrossResize() {
+        using var spool = new PagerSpool();
+        spool.Append(SyntaxHighlighter.Highlight("abcdefghij\nsecond", "csharp", lineNumbers: true));
+        spool.Append(SyntaxHighlighter.Highlight("third", "csharp", lineNumbers: true));
+        var state = new PagerState(spool);
+        state.Resize(9, 8);
+        PagerLine first = state.ReadLine(0);
+        Assert.Equal(2, first.LineNumberTotal);
+        Assert.Equal(1, first.LineNumber);
+        Assert.Equal(0, state.ReadLine(1).LineNumber);
+        Assert.Equal("abcd", first.Document.Text.Substring(first.Line.Start, first.Line.Length));
+        var terminal = new ControlledTerminal();
+        using var frame = new PagerFrame();
+        frame.Draw(state, terminal);
+        Assert.True(terminal.Contains("1 │"));
+        Assert.True(terminal.Contains("2 │"));
+        state.Resize(80, 8);
+        Assert.Equal(3, state.LineCount);
+        Assert.Equal(1, state.ReadLine(2).LineNumber);
+        state.Resize(9, 8);
+        Assert.True(state.LineCount > 3);
+    }
+
+    [Fact]
+    public void Spool_ReservesGutterWidthFromTheWholeNumberedDocument() {
+        using var spool = new PagerSpool();
+        spool.Append(SyntaxHighlighter.Highlight(string.Join('\n', Enumerable.Repeat("abcd", 12)), "csharp", lineNumbers: true));
+        spool.SetWidth(8);
+        PagerLine first = spool.ReadLine(0);
+        Assert.Equal(12, first.LineNumberTotal);
+        Assert.Equal(3, first.Line.Length);
+        Assert.Equal(0, spool.ReadLine(1).LineNumber);
+        Assert.Equal(2, spool.ReadLine(2).LineNumber);
+        spool.SetWidth(80);
+        Assert.Equal(12, spool.LineCount);
+        Assert.Equal(12, spool.ReadLine(11).LineNumber);
+    }
+
     [Fact]
     public void Spool_PlainAppendUsesSpansWithoutIntermediateDocumentsOrAllocations() {
         using var spool = new PagerSpool();
-        for (int index = 0; index < 100; index++)
-            spool.Append("row", TextStyle.Plain);
+        AppendBatch(spool);
+        AppendBatch(spool);
         long before = GC.GetAllocatedBytesForCurrentThread();
+        AppendBatch(spool);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(3000, spool.LineCount);
+        Assert.Equal("row", spool.ReadLine(2999).Document.Text);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void AppendBatch(PagerSpool spool) {
+        // Use the same non-inlined batch for warmup and measurement.
         for (int index = 0; index < 1000; index++)
             spool.Append("row", TextStyle.Plain);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
-        Assert.Equal(1100, spool.LineCount);
-        Assert.Equal("row", spool.ReadLine(1099).Document.Text);
     }
 
     [Fact]
@@ -174,7 +383,7 @@ public sealed class StreamingPagerTests {
         var terminal = new ControlledTerminal { Graphics = new(true, 2, 4) };
         using var session = new StreamingPager(CancellationToken.None, terminal);
         static HighlightedDocument image(string marker) {
-            var builder = new PresentedTextBuilder();
+            using var builder = new PresentedTextBuilder();
             builder.Append("before\n", TextStyle.Plain);
             builder.AddImage(builder.Length, new TerminalImage(3, 2,
                 (VT.SixelStart + marker + VT.StringTerminator).AsMemory()));
@@ -217,6 +426,10 @@ public sealed class StreamingPagerTests {
         internal bool Contains(string text) {
             lock (_gate)
                 return _output.ToString().Contains(text, StringComparison.Ordinal);
+        }
+        internal void ClearOutput() {
+            lock (_gate)
+                _output.Clear();
         }
         public void Begin() {
 

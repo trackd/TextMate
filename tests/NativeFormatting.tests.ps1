@@ -6,6 +6,25 @@ BeforeAll {
 }
 
 Describe 'Automatic native formatting' {
+    It 'Displays Markdown without extra outer blank rows while preserving paragraph spacing and document order' {
+        $widthHost = [TextMateWidthHost]::new()
+        $runspace = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace($widthHost)
+        $pipeline = [PowerShell]::Create()
+        try {
+            $runspace.Open()
+            $pipeline.Runspace = $runspace
+            $null = $pipeline.AddScript('param($moduleFile) Import-Module $moduleFile; & { "first`n`nlast" | Format-Markdown; "second" | Format-Markdown } | Out-Default').AddArgument($moduleFile)
+            $null = $pipeline.Invoke()
+            $pipeline.HadErrors | Should -BeFalse
+            $plain = [regex]::Replace($widthHost.Output, '\x1b\[[0-9;]*m', '').Replace("`r`n", "`n")
+            $plain | Should -BeExactly "first`n`nlast`nsecond`n"
+        }
+        finally {
+            $pipeline.Dispose()
+            $runspace.Dispose()
+        }
+    }
+
     It 'Returns image-bearing document text to a custom host' {
         $widthHost = [TextMateWidthHost]::new()
         $runspace = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace($widthHost)

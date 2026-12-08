@@ -344,7 +344,7 @@ public sealed partial class PagerTests {
     [Fact]
     public void SixelImages_DrawWholeAndSkipTheirInteriorWhenScrolling() {
         string payload = VT.SixelStart + "\"1;1;6;8#1;2;100;0;0!6~" + VT.StringTerminator;
-        var builder = new PresentedTextBuilder();
+        using var builder = new PresentedTextBuilder();
         builder.Append("head\n", TextStyle.Plain);
         builder.AddImage(builder.Length, new TerminalImage(3, 2, payload.AsMemory()));
         builder.Append("▀▀▀\n▀▀▀\nafter\n1\n2\n3\n4\n5\n6", TextStyle.Plain);
@@ -375,7 +375,7 @@ public sealed partial class PagerTests {
 
     [Fact]
     public void WholeImageScrolling_KeepsTheFinalRowsReachableWithoutEnteringAnImage() {
-        var builder = new PresentedTextBuilder();
+        using var builder = new PresentedTextBuilder();
         builder.Append("head\n", TextStyle.Plain);
         builder.AddImage(builder.Length, new TerminalImage(1, 5, VT.SixelStart.AsMemory()));
         builder.Append("▀\n▀\n▀\n▀\n▀\na\nb\nc\nd\ne\nf", TextStyle.Plain);
@@ -400,7 +400,7 @@ public sealed partial class PagerTests {
     [Fact]
     public void SixelImages_SuppressAllSideBySideCellFallbacks() {
         string payload = VT.SixelStart + "~" + VT.StringTerminator;
-        var builder = new PresentedTextBuilder();
+        using var builder = new PresentedTextBuilder();
         builder.AddImage(0, new TerminalImage(1, 2, payload.AsMemory()));
         builder.AddImage(3, new TerminalImage(1, 2, payload.AsMemory()));
         builder.Append("▀  ▀\n▀  ▀\ntail", TextStyle.Plain);

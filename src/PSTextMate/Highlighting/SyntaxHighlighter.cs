@@ -5,6 +5,11 @@ namespace PSTextMate.Highlighting;
 
 /// <summary>Managed, renderer-independent syntax highlighting.</summary>
 public static partial class SyntaxHighlighter {
+    internal static HighlightedDocument HighlightForPresentation(string source, string language, string theme,
+        bool isExtension = false, bool lineNumbers = false, bool alternate = false, CancellationToken cancellationToken = default) =>
+        HighlightCore(source, language, theme, isExtension, lineNumbers, HighlightingExtensions.Snapshot,
+            !alternate, cancellationToken);
+
     private sealed class ResolvedTheme(Theme theme) {
         internal Theme Theme { get; } = theme;
         internal int[] Colors { get; } = ResolveColors(theme);
@@ -80,14 +85,20 @@ public static partial class SyntaxHighlighter {
         Highlight(source, language, theme, isExtension, lineNumbers, HighlightingExtensions.Snapshot, cancellationToken);
 
     internal static HighlightedDocument Highlight(string source, string language, string theme,
-        bool isExtension, bool lineNumbers, HighlightingSnapshot catalog, CancellationToken cancellationToken = default) {
+        bool isExtension, bool lineNumbers, HighlightingSnapshot catalog, CancellationToken cancellationToken = default) =>
+        HighlightCore(source, language, theme, isExtension, lineNumbers, catalog, false, cancellationToken);
+
+    private static HighlightedDocument HighlightCore(string source, string language, string theme,
+        bool isExtension, bool lineNumbers, HighlightingSnapshot catalog, bool presentation, CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(language);
         cancellationToken.ThrowIfCancellationRequested();
         ResolvedTheme resolved = GetResolvedTheme(theme, catalog);
         if (language.Equals("plaintext", StringComparison.OrdinalIgnoreCase) || language.Equals("text", StringComparison.OrdinalIgnoreCase))
-            return PlainText(source, lineNumbers, theme, catalog);
+            return PlainText(source, lineNumbers, theme, catalog, cancellationToken: cancellationToken);
         Language definition = catalog.Grammars.Resolve(language, isExtension);
+        if (presentation && definition.Id == "markdown")
+            return PlainText(source, lineNumbers, theme, catalog, definition.Id, cancellationToken);
         TokenizerSlot slot = States.GetOrCreateValue(catalog).Tokenizers.GetOrAdd((definition.ScopeName, resolved), static _ => new());
         Session session = Interlocked.Exchange(ref slot.Value, null)
             ?? new(catalog.Grammars.Registry.CreateTokenizer(definition.ScopeName, resolved.Theme));
@@ -138,12 +149,14 @@ public static partial class SyntaxHighlighter {
         }
     }
 
-    internal static HighlightedDocument PlainText(string source, bool lineNumbers = false, string theme = "DarkPlus", HighlightingSnapshot? catalog = null) {
+    internal static HighlightedDocument PlainText(string source, bool lineNumbers = false, string theme = "DarkPlus", HighlightingSnapshot? catalog = null,
+        string language = "plaintext", CancellationToken cancellationToken = default) {
         List<HighlightedLine> lines = _plainLines ?? new();
         _plainLines = null;
         try {
             int start = 0;
             while (start <= source.Length) {
+                cancellationToken.ThrowIfCancellationRequested();
                 int length = source.AsSpan(start).IndexOfAny('\r', '\n');
                 if (length < 0)
                     length = source.Length - start;
@@ -153,7 +166,7 @@ public static partial class SyntaxHighlighter {
                     break;
                 start = end + (source[end] == '\r' && end + 1 < source.Length && source[end + 1] == '\n' ? 2 : 1);
             }
-            return new(source, "plaintext", theme, lineNumbers, [], [.. lines], 0, catalog: catalog);
+            return new(source, language, theme, lineNumbers, [], [.. lines], 0, catalog: catalog);
         }
         finally {
             lines.Clear();

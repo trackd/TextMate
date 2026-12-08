@@ -5,7 +5,8 @@ namespace PSTextMate.Commands;
 [Alias("page")]
 [OutputType(typeof(void))]
 public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
-    private readonly CancellationTokenSource _cancellation = new();
+    // PSStyle.Instance is process-wide; each formatter must restore the value it actually inherited.
+    private static readonly Lock FormatterGate = new();
     private SteppablePipeline? _formatter;
     private StreamingPager? _pager;
     private HighlightedDocument? _pendingDocument;
@@ -44,28 +45,24 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
         if (_closed || InputObject?.BaseObject is not { } value)
             return;
         try {
-            _cancellation.Token.ThrowIfCancellationRequested();
+            PipelineStopToken.ThrowIfCancellationRequested();
             if (_pendingDocument is { } pending) {
                 _pendingDocument = null;
                 Emit(pending);
             }
-            if (_formatter is not null) {
-                WriteFormatted(_formatter.Process(InputObject));
-            }
-            else if (OutputRenderer.TryGetDocument(value, out HighlightedDocument? document)) {
+            if (OutputRenderer.TryGetDocument(value, out HighlightedDocument? document)) {
+                FlushFormatter();
                 if (!_wrote && !_redirected)
                     _pendingDocument = document;
                 else
                     Emit(document!);
             }
             else if (value is string text) {
+                FlushFormatter();
                 Emit(text);
             }
             else {
-                string command = "Microsoft.PowerShell.Utility\\Out-String -Stream -Width " + _width.ToString(CultureInfo.InvariantCulture);
-                _formatter = ScriptBlock.Create(command).GetSteppablePipeline(CommandOrigin.Internal);
-                _formatter.Begin(true);
-                WriteFormatted(_formatter.Process(InputObject));
+                WriteFormatted(FormatInput(InputObject));
             }
         }
         catch (OperationCanceledException) when (ClosedByUser) {
@@ -81,7 +78,7 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
     }
 
     // The pager ended while this command was not being stopped: the user quit before the input finished.
-    private bool ClosedByUser => _pager is not null && !_cancellation.IsCancellationRequested;
+    private bool ClosedByUser => _pager is not null && !PipelineStopToken.IsCancellationRequested;
 
     private void StopUpstreamCommands() {
         if (PipelineControl.CreateStopUpstream(this) is { } stop)
@@ -94,9 +91,46 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
             Emit(PSObject.AsPSObject(value).ToString());
     }
 
+    private void FlushFormatter() {
+        if (_formatter is null)
+            return;
+        try {
+            WriteFormatted(FormatInput(null));
+        }
+        finally {
+            _formatter.Dispose();
+            _formatter = null;
+        }
+    }
+
+    private Array FormatInput(PSObject? input) {
+        lock (FormatterGate)
+            return FormatInputCore(input);
+    }
+
+    private Array FormatInputCore(PSObject? input) {
+        OutputRendering previous = PSStyle.Instance.OutputRendering;
+        try {
+            // Out-String removes styles in Host mode even when the pager owns an interactive terminal.
+            // Limit the override to formatter execution so upstream producers keep their own preference.
+            PSStyle.Instance.OutputRendering = OutputRendering.Ansi;
+            if (input is null)
+                return _formatter!.End();
+            if (_formatter is null) {
+                string command = "Microsoft.PowerShell.Utility\\Out-String -Stream -Width " + _width.ToString(CultureInfo.InvariantCulture);
+                _formatter = ScriptBlock.Create(command).GetSteppablePipeline(CommandOrigin.Internal);
+                _formatter.Begin(true);
+            }
+            return _formatter.Process(input);
+        }
+        finally {
+            PSStyle.Instance.OutputRendering = previous;
+        }
+    }
+
     private void Emit(string text) {
         if (!_redirected) {
-            (_pager ??= new StreamingPager(_cancellation.Token)).Append(text);
+            (_pager ??= new StreamingPager(PipelineStopToken)).Append(text);
         }
         else {
             if (!TerminalText.HasControls(text) && !text.AsSpan().Contains('\t') && !text.AsSpan().Contains('\r')) {
@@ -106,7 +140,7 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
                 _wrote = true;
                 return;
             }
-            var parser = new VTParser(_style);
+            using var parser = new VTParser(_style);
             parser.Append(text);
             HighlightedDocument document = parser.Build(text);
             _style = parser.CurrentStyle;
@@ -122,7 +156,7 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
         if (_redirected)
             WriteRedirected(document);
         else
-            (_pager ??= new StreamingPager(_cancellation.Token)).Append(document);
+            (_pager ??= new StreamingPager(PipelineStopToken)).Append(document);
         _wrote = true;
     }
 
@@ -137,11 +171,10 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
             if (_closed)
                 return;
             if (_pendingDocument is { } document) {
-                TextPager.Show(document, cancellationToken: _cancellation.Token);
+                TextPager.Show(document, cancellationToken: PipelineStopToken);
                 _pendingDocument = null;
             }
-            if (_formatter is not null)
-                WriteFormatted(_formatter.End());
+            FlushFormatter();
             _pager?.Complete();
         }
         catch (OperationCanceledException) when (ClosedByUser) {
@@ -158,15 +191,6 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
         }
     }
 
-    protected override void StopProcessing() {
-        try {
-            _cancellation.Cancel();
-        }
-        catch (ObjectDisposedException) {
-            // StopProcessing can race with EndProcessing's final cleanup.
-        }
-    }
-
     public void Dispose() {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
@@ -180,7 +204,6 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
             }
             finally {
                 _pager = null;
-                _cancellation.Dispose();
             }
         }
     }

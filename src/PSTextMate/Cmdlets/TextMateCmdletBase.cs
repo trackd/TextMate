@@ -5,9 +5,7 @@ namespace PSTextMate.Commands;
 /// <summary>Shared input handling and optional output selection for highlighting cmdlets.</summary>
 public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
     private readonly List<string> _inputBuffer = [];
-    private readonly CancellationTokenSource _cancellation = new();
     private bool _pageWarningWritten;
-    private int _disposed;
 
     [Parameter(Mandatory = true, ValueFromPipeline = true, ValueFromPipelineByPropertyName = true, Position = 0)]
     [AllowEmptyString]
@@ -96,26 +94,10 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
         catch (Exception exception) when (exception is not PipelineStoppedException) {
             WriteError(new ErrorRecord(exception, GetType().Name, ErrorCategory.InvalidOperation, InputObject));
         }
-        finally {
-            Dispose();
-        }
     }
 
-    protected override void StopProcessing() {
-        try {
-            _cancellation.Cancel();
-        }
-        catch (ObjectDisposedException) {
-            // StopProcessing can race with EndProcessing's final cleanup.
-        }
-    }
-
-    public void Dispose() {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            return;
-        _cancellation.Dispose();
-        GC.SuppressFinalize(this);
-    }
+    // Keep the existing disposal contract; the pipeline owns cancellation resources now.
+    public void Dispose() => GC.SuppressFinalize(this);
 
     private void ProcessFile(FileInfo file) {
         if (!file.Exists) {
@@ -132,8 +114,8 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
     }
 
     private void Emit(string source, string token, bool extension) {
-        HighlightedDocument document = SyntaxHighlighter.Highlight(source, token, Theme, extension,
-            LineNumbers.IsPresent, _cancellation.Token);
+        HighlightedDocument document = SyntaxHighlighter.HighlightForPresentation(source, token, Theme, extension,
+            LineNumbers.IsPresent, UseAlternate, PipelineStopToken);
         if (document.LimitExceededCount != 0)
             WriteWarning($"Highlighting reached the regex work limit {document.LimitExceededCount} times; some styles may be incomplete.");
         // Text and native outputs are laid out again at the width available when they are displayed.
@@ -147,7 +129,7 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
                 _pageWarningWritten = true;
                 WriteWarning($"-Page shows the document in the built-in pager; -OutputFormat {OutputFormat} is ignored.");
             }
-            TextPager.Show(document, options, OutputFormat == OutputFormat.PlainText, _cancellation.Token);
+            TextPager.Show(document, options, OutputFormat == OutputFormat.PlainText, PipelineStopToken);
         }
         else {
             WriteObject(OutputRenderer.Render(document, OutputFormat, options));

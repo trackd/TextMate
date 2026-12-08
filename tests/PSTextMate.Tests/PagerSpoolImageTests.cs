@@ -4,7 +4,7 @@ namespace PSTextMate.Tests;
 
 public sealed class PagerSpoolImageTests {
     private static HighlightedDocument Create(string payload) {
-        var builder = new PresentedTextBuilder();
+        using var builder = new PresentedTextBuilder();
         builder.Append("abcdefgh\n", TextStyle.Plain);
         builder.AddImage(builder.Length, new TerminalImage(3, 2, payload.AsMemory()));
         builder.Append("▀▀▀\n▀▀▀\nafter", TextStyle.Plain);

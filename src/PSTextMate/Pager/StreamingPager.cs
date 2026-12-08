@@ -42,7 +42,7 @@ internal sealed class StreamingPager : IDisposable {
                 ThrowIfStopped();
                 return;
             }
-            var parser = new VTParser(_style, CellMetrics);
+            using var parser = new VTParser(_style, CellMetrics);
             parser.Append(text);
             HighlightedDocument document = parser.Build(text);
             _style = parser.CurrentStyle;

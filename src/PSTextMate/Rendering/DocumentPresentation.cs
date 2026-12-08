@@ -79,14 +79,17 @@ public static class DocumentPresentation {
         }
         if (!needsNormalization && !wrap)
             return document.WithIdentityPresentation().WithLayoutContext(document, options);
-        var builder = new PresentedTextBuilder();
-        foreach (StyledRange range in document.Ranges.Span) {
-            builder.Append(document.Text.AsSpan(builder.SourcePosition, range.Start - builder.SourcePosition), PresentedTextBuilder.Plain);
-            builder.Append(document.Text.AsSpan(range.Start, range.Length), range.Style);
-            builder.SourcePosition = range.Start + range.Length;
+        HighlightedDocument expanded = document;
+        if (needsNormalization) {
+            using var builder = new PresentedTextBuilder();
+            foreach (StyledRange range in document.Ranges.Span) {
+                builder.Append(document.Text.AsSpan(builder.SourcePosition, range.Start - builder.SourcePosition), PresentedTextBuilder.Plain);
+                builder.Append(document.Text.AsSpan(range.Start, range.Length), range.Style);
+                builder.SourcePosition = range.Start + range.Length;
+            }
+            builder.Append(document.Text.AsSpan(builder.SourcePosition), PresentedTextBuilder.Plain);
+            expanded = builder.Build(document);
         }
-        builder.Append(document.Text.AsSpan(builder.SourcePosition), PresentedTextBuilder.Plain);
-        HighlightedDocument expanded = builder.Build(document);
         if (!wrap) {
             foreach (HighlightedLine line in expanded.Lines.Span) {
                 if (TerminalCells.Measure(expanded.Text.AsSpan(line.Start, line.Length)) > contentWidth) {
@@ -99,7 +102,7 @@ public static class DocumentPresentation {
             return expanded.WithLayoutContext(document, options);
         // Continuation rows keep the gutter of their source line blank, so numbers always identify source lines
         // and the gutter width depends only on the source line count.
-        var folded = new PresentedTextBuilder();
+        using var folded = new PresentedTextBuilder();
         var lineNumbers = new List<int>(expanded.LineCount);
         for (int index = 0; index < expanded.LineCount; index++) {
             HighlightedLine line = expanded.Lines.Span[index];
@@ -126,7 +129,7 @@ public static class DocumentPresentation {
             int next = index + 1 < expanded.LineCount ? expanded.Lines.Span[index + 1].Start : expanded.Text.Length;
             folded.Append(expanded.Text.AsSpan(end, next - end), PresentedTextBuilder.Plain);
         }
-        return folded.Build(document, document.ShowLineNumbers ? [.. lineNumbers] : null).WithLayoutContext(document, options);
+        return folded.Build(document, [.. lineNumbers]).WithLayoutContext(document, options);
     }
 }
 

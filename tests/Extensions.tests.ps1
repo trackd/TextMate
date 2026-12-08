@@ -89,6 +89,7 @@ Describe 'Runtime highlighting registration' {
         Add-TextMateTheme -Path $themeFile -Name $themeName
         $themeCompletion = [Management.Automation.CommandCompletion]::CompleteInput("Format-PowerShell -Theme $themeName", ("Format-PowerShell -Theme $themeName").Length, $null)
         $themeCompletion.CompletionMatches.ListItemText | Should -Contain $themeName
+        $themeCompletion.CompletionMatches.CompletionText | Should -Contain $themeName
         $languageCompletion = [Management.Automation.CommandCompletion]::CompleteInput("Format-TextMate -Language $languageName", ("Format-TextMate -Language $languageName").Length, $null)
         $languageCompletion.CompletionMatches.ListItemText | Should -Contain $languageName
         foreach ($command in @('Add-TextMateLanguage', 'Add-TextMateTheme')) {
@@ -99,6 +100,28 @@ Describe 'Runtime highlighting registration' {
             $help.Parameters.Parameter.Name | Should -Contain 'Name'
             (Get-Command $command).Parameters.Keys | Should -Contain 'WhatIf'
         }
+    }
+
+    It 'Completes quoted theme prefixes and quotes only names requiring PowerShell escaping <Ending>' -ForEach @(
+        @{ Ending = '-dark.v2'; NeedsQuotes = $false }
+        @{ Ending = ' dark'; NeedsQuotes = $true }
+        @{ Ending = "'dark"; NeedsQuotes = $true }
+        @{ Ending = '$dark'; NeedsQuotes = $true }
+        @{ Ending = ';dark'; NeedsQuotes = $true }
+    ) {
+        $completionName = $themeName + $Ending
+        Add-TextMateTheme -Path $themeFile -Name $completionName
+        $expected = if ($NeedsQuotes) { "'" + $completionName.Replace("'", "''") + "'" } else { $completionName }
+        foreach ($prefix in @($themeName, "'$themeName", "'$themeName'", ('"' + $themeName + '"'), $expected)) {
+            $commandText = "Format-PowerShell -Theme $prefix"
+            $completion = [Management.Automation.CommandCompletion]::CompleteInput($commandText, $commandText.Length, $null)
+            $match = @($completion.CompletionMatches | Where-Object ListItemText -EQ $completionName)
+            $match.Count | Should -Be 1
+            $match[0].CompletionText | Should -BeExactly $expected
+        }
+        # Completion text must bind as one literal argument, even for syntax characters.
+        $resolved = & ([scriptblock]::Create("'text' | Format-PowerShell -Theme $expected"))
+        $resolved.Theme | Should -BeExactly $completionName
     }
 
     It 'Ships no copied supplemental theme or grammar assets' {

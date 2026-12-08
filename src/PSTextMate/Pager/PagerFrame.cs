@@ -28,7 +28,7 @@ internal sealed partial class PagerFrame : IDisposable {
     private int _searchVersion = -1;
     private int _width;
     private string _query = string.Empty;
-    private int _selectedLine = -1;
+    private PagerHit? _selectedHit;
     private long _revision;
     private string _panelTop = string.Empty;
     private string _panelBottom = string.Empty;
@@ -63,13 +63,13 @@ internal sealed partial class PagerFrame : IDisposable {
             _width = state.Width;
         }
         else if (_searchVersion != state.SearchVersion) {
-            InvalidateLine(_selectedLine);
+            InvalidateHit(state, _selectedHit);
             if (state.SelectedHit >= 0)
-                InvalidateLine(state.Hits[state.SelectedHit].Line);
+                InvalidateHit(state, state.Hits[state.SelectedHit]);
         }
         _searchVersion = state.SearchVersion;
         _query = state.Query;
-        _selectedLine = state.SelectedHit >= 0 ? state.Hits[state.SelectedHit].Line : -1;
+        _selectedHit = state.SelectedHit >= 0 ? state.Hits[state.SelectedHit] : null;
         _frame.Clear();
         for (int row = 0; row < state.ContentRows; row++) {
             if (state.Help) {
@@ -194,6 +194,14 @@ internal sealed partial class PagerFrame : IDisposable {
         }
     }
 
+    private void InvalidateHit(PagerState state, PagerHit? hit) {
+        if (hit is not { } value)
+            return;
+        int last = state.LineAt(value.Start + Math.Max(0, value.Length - 1));
+        for (int line = value.Line; line <= last; line++)
+            InvalidateLine(line);
+    }
+
     private void EmitRow(int row, ReadOnlySpan<char> value) => VT.WriteRow(_frame, row + 1, value);
 
     private static void RenderLine(PagerState state, int index, TextBufferWriter output) {
@@ -201,9 +209,9 @@ internal sealed partial class PagerFrame : IDisposable {
         HighlightedDocument document = row.Document;
         HighlightedLine line = row.Line;
         int available = state.Width;
-        if (document.ShowLineNumbers) {
+        if (row.LineNumberTotal > 0) {
             Span<char> gutter = stackalloc char[13];
-            int length = LineNumberGutter.Format(gutter, document.GetLineNumber(index), document.LineNumberTotal);
+            int length = LineNumberGutter.Format(gutter, row.LineNumber, row.LineNumberTotal);
             int fit = TerminalCells.Fit(gutter[..length], available);
             output.Write(gutter[..fit]);
             available -= TerminalCells.Measure(gutter[..fit]);
@@ -313,8 +321,11 @@ internal sealed partial class PagerFrame : IDisposable {
     }
 
     private void WriteRichFooter(PagerState state) {
-        int end = Math.Min(state.LineCount, state.Top + Math.Max(1, state.ContentRows));
-        int digits = state.LineNumberDigits;
+        // The producer can append between RefreshSource and this frame (including 9 -> 10 rows).
+        // Size and format every count from the same snapshot.
+        int count = state.LineCount;
+        int end = Math.Min(count, state.Top + Math.Max(1, state.ContentRows));
+        int digits = LineNumberGutter.Digits(Math.Max(1, count));
         int statusWidth = (digits * 3) + 4;
         int chartWidth = Math.Clamp(state.Width / 4, 14, 40);
         Span<int> columns = stackalloc int[3];
@@ -335,7 +346,7 @@ internal sealed partial class PagerFrame : IDisposable {
             _keys.Write(']');
         }
         int barColumns = Math.Max(1, chartWidth - 2);
-        int filled = TextProgress.Filled(barColumns, end, state.LineCount, 4);
+        int filled = TextProgress.Filled(barColumns, end, count, 4);
         _row.Clear();
         PanelFrame.WriteRowStart(_row, state.Width);
         ReadOnlySpan<char> clipped = Clip(_keys.WrittenSpan, keysWidth);
@@ -347,7 +358,7 @@ internal sealed partial class PagerFrame : IDisposable {
         _row.Write('-');
         WriteNumber(end, digits);
         _row.Write('/');
-        WriteNumber(state.LineCount, digits);
+        WriteNumber(count, digits);
         _row.Write(VT.Reset + "  ");
         VT.WriteIndexedColor(_row, 10);
         TextGeometry.WritePadding(_row, filled, '█');

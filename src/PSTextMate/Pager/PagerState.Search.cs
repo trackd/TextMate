@@ -1,0 +1,164 @@
+using System.Runtime.InteropServices;
+
+namespace PSTextMate.Pager;
+
+internal sealed partial class PagerState {
+    private static readonly Comparison<PagerHit> HitOrder = static (left, right) => left.Start.CompareTo(right.Start);
+
+    private void IndexSearch(int firstLine = 0) {
+        if (firstLine == 0) {
+            _hits.Clear();
+            SelectedHit = -1;
+            HitsTruncated = false;
+        }
+        SearchVersion++;
+        int count = LineCount;
+        _indexedLines = count;
+        if (Query.Length == 0 || HitsTruncated)
+            return;
+        for (int first = firstLine; first < count && !HitsTruncated;) {
+            PagerLine row = ReadLine(first);
+            int last = first;
+            // Both the spool and presented documents identify soft continuations with number zero.
+            while (last + 1 < count && ReadLine(last + 1).LineNumber == 0)
+                last++;
+            IndexBlock(row, first, last);
+            first = last + 1;
+        }
+    }
+
+    private void IndexBlock(PagerLine row, int first, int last) {
+        int from = row.Line.Start;
+        PagerLine final = last == first ? row : ReadLine(last);
+        if (last == first || (_source is not null && final.Offset == row.Offset)) {
+            // A wrapped spool line still owns its original contiguous text: search it in place.
+            int length = final.Line.Start + final.Line.Length - from;
+            IndexBlockContent(row, first, last, row.Document.Text.AsSpan(from, length), null);
+            return;
+        }
+        int rows = last - first + 1;
+        int[]? mapping = null;
+        char[]? joined = null;
+        try {
+            // Store logical starts followed by display offsets in one reusable rental.
+            mapping = ArrayPool<int>.Shared.Rent(checked(rows * 2));
+            int length = 0;
+            for (int index = first; index <= last; index++) {
+                PagerLine current = ReadLine(index);
+                mapping[index - first] = length;
+                mapping[rows + index - first] = checked(current.Offset + current.Line.Start);
+                length = checked(length + current.Line.Length);
+            }
+            joined = ArrayPool<char>.Shared.Rent(length);
+            for (int index = first; index <= last; index++) {
+                PagerLine current = ReadLine(index);
+                current.Document.Text.AsSpan(current.Line.Start, current.Line.Length)
+                    .CopyTo(joined.AsSpan(mapping[index - first]));
+            }
+            IndexBlockContent(row, first, last, joined.AsSpan(0, length), mapping);
+        }
+        finally {
+            if (joined is not null)
+                ArrayPool<char>.Shared.Return(joined, clearArray: true);
+            if (mapping is not null)
+                ArrayPool<int>.Shared.Return(mapping);
+        }
+    }
+
+    private void IndexBlockContent(PagerLine row, int first, int last, ReadOnlySpan<char> text, int[]? mapping) {
+        int initialHits = _hits.Count;
+        int cursor = 0;
+        while (cursor <= text.Length - Query.Length && !HitsTruncated) {
+            int match = text[cursor..].IndexOf(Query, StringComparison.OrdinalIgnoreCase);
+            if (match < 0)
+                break;
+            cursor += match;
+            int start = DisplayOffset(cursor, out int line);
+            int length = mapping is null ? Query.Length : DisplayOffset(cursor + Query.Length - 1, out _) - start + 1;
+            AddSearchHit(line, start, length);
+            cursor += Query.Length;
+        }
+
+        // A target match navigates to and highlights the linked label, not an invisible URL offset.
+        // Adjacent differently styled runs with the same target are one link.
+        string? link = null;
+        int linkStart = 0;
+        int linkEnd = 0;
+        int linkLine = first;
+        for (int index = first; index <= last && !HitsTruncated; index++) {
+            PagerLine current = ReadLine(index);
+            int endOfLine = current.Line.Start + current.Line.Length;
+            foreach (StyledRange range in current.Document.Ranges.Span.Slice(current.Line.FirstRange, current.Line.RangeCount)) {
+                if (range.Start >= endOfLine || HitsTruncated)
+                    break;
+                if (range.Start + range.Length <= current.Line.Start)
+                    continue;
+                int start = checked(current.Offset + Math.Max(current.Line.Start, range.Start));
+                int end = checked(current.Offset + Math.Min(endOfLine, range.Start + range.Length));
+                if (range.Style.Hyperlink is { } target) {
+                    if (link == target && start <= linkEnd + 1) {
+                        linkEnd = end;
+                    }
+                    else {
+                        AddLinkHit();
+                        link = target;
+                        linkStart = start;
+                        linkEnd = end;
+                        linkLine = index;
+                    }
+                }
+                else {
+                    AddLinkHit();
+                    link = null;
+                }
+            }
+        }
+        AddLinkHit();
+        CollectionsMarshal.AsSpan(_hits)[initialHits..].Sort(HitOrder);
+
+        int DisplayOffset(int offset, out int line) {
+            if (mapping is null) {
+                // Spool rows share contiguous text. Locate within this logical line, not the disk-wide index.
+                int low = first;
+                int high = last + 1;
+                while (low + 1 < high) {
+                    int middle = low + ((high - low) / 2);
+                    if (ReadLine(middle).Line.Start <= row.Line.Start + offset)
+                        low = middle;
+                    else
+                        high = middle;
+                }
+                line = low;
+                return checked(row.Offset + row.Line.Start + offset);
+            }
+            int rows = last - first + 1;
+            int index = Array.BinarySearch(mapping, 0, rows, offset);
+            if (index < 0)
+                index = ~index - 1;
+            line = first + index;
+            return mapping[rows + index] + offset - mapping[index];
+        }
+
+        void AddLinkHit() {
+            if (link is null || link.IndexOf(Query, StringComparison.OrdinalIgnoreCase) < 0)
+                return;
+            int start = linkStart;
+            int end = linkEnd;
+            // If the visible label already matched, retain those precise matches instead.
+            for (int index = initialHits; index < _hits.Count; index++) {
+                PagerHit hit = _hits[index];
+                if (hit.Start < end && hit.Start + hit.Length > start)
+                    return;
+            }
+            AddSearchHit(linkLine, start, end - start);
+        }
+    }
+
+    private void AddSearchHit(int line, int start, int length) {
+        if (_hits.Count == 100000) {
+            HitsTruncated = true;
+            return;
+        }
+        _hits.Add(new(line, start, length));
+    }
+}

@@ -8,6 +8,7 @@
         <TypeName>PSTextMate.Spectre.TextMateRenderable</TypeName>
         <TypeName>PSTextMate.XenoAtom.TextMateVisual</TypeName>
       </ViewSelectedBy>
+      <OutOfBand />
       <CustomControl>
         <CustomEntries>
           <CustomEntry>

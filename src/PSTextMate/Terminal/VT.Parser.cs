@@ -8,7 +8,7 @@ public static partial class VT {
     /// </summary>
     public static HighlightedDocument Parse(string text) {
         ArgumentNullException.ThrowIfNull(text);
-        var parser = new VTParser(cells: static () => TerminalImageParser.CellMetrics.Current());
+        using var parser = new VTParser(cells: static () => TerminalImageParser.CellMetrics.Current());
         parser.Append(text);
         return parser.Build(text);
     }
@@ -16,15 +16,16 @@ public static partial class VT {
     /// <param name="graphics">Cell metrics that convert image pixel sizes to cells.</param>
     public static HighlightedDocument Parse(string text, TerminalGraphics graphics) {
         ArgumentNullException.ThrowIfNull(text);
-        var parser = new VTParser(cells: () => TerminalImageParser.CellMetrics.From(graphics));
+        using var parser = new VTParser(cells: () => TerminalImageParser.CellMetrics.From(graphics));
         parser.Append(text);
         return parser.Build(text);
     }
 }
 
 /// <summary>Span-based VT decoder for captured output, distinct from literal source highlighting.</summary>
-internal sealed class VTParser {
+internal sealed class VTParser : IDisposable {
     private readonly PresentedTextBuilder _builder = new();
+    public void Dispose() => _builder.Dispose();
     private readonly Func<TerminalImageParser.CellMetrics>? _cells;
     private int _column;
     internal TextStyle CurrentStyle { get; private set; } = PresentedTextBuilder.Plain;
@@ -68,8 +69,8 @@ internal sealed class VTParser {
         int cursor = 0;
         while (cursor < text.Length) {
             int start = cursor;
-            while (cursor < text.Length && !char.IsControl(text[cursor]))
-                cursor++;
+            int controlIndex = TerminalText.IndexOfControl(text[cursor..]);
+            cursor = controlIndex < 0 ? text.Length : cursor + controlIndex;
             if (cursor > start) {
                 ReadOnlySpan<char> run = text[start..cursor];
                 _builder.Append(run, CurrentStyle);
@@ -136,7 +137,9 @@ internal sealed class VTParser {
         }
     }
 
-    internal HighlightedDocument Build(string source) => _builder.Build(SyntaxHighlighter.PlainText(source)).AsReflowable();
+    // The builder supplies the final line index; only source metadata is needed as its template.
+    internal HighlightedDocument Build(string source) => _builder.Build(
+        new HighlightedDocument(source, "plaintext", nameof(ThemeName.DarkPlus), false, [], [], 0)).AsReflowable();
 
     private void Osc(ReadOnlySpan<char> payload) {
         if (!payload.StartsWith("8;", StringComparison.Ordinal))
