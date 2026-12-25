@@ -8,6 +8,208 @@ BeforeAll {
 }
 
 Describe 'Out-Page' {
+    It 'Pages only the supplied lines and formats FileInfo as metadata' {
+        $file = Join-Path $TestDrive 'example.txt'
+        Set-Content -LiteralPath $file -Value @('first', 'second', 'excluded')
+        $moduleFile = (Resolve-Path (Join-Path $PSScriptRoot '../output/TextMate.psd1')).Path
+        $executable = Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')
+        $childCommand = @"
+        Import-Module '$($moduleFile.Replace("'", "''"))' -ErrorAction Stop
+        `$file = '$($file.Replace("'", "''"))'
+        Get-Content -LiteralPath `$file -TotalCount 2 | Out-Page
+        Get-Item -LiteralPath `$file | Out-Page
+"@
+        $output = & $executable -NoProfile -Command $childCommand
+        $LASTEXITCODE | Should -Be 0
+        $output[0..1] | Should -Be @('first', 'second')
+        ($output -join "`n") | Should -Match 'example\.txt'
+        ($output -join "`n") | Should -Not -Match 'excluded'
+    }
+
+    BeforeAll {
+        function Invoke-IsolatedPager {
+            param(
+                [string]$Command,
+                [string]$QuitOnText,
+                [string]$Keys = '',
+                [string]$NextPrompt = '',
+                [switch]$Kitty
+            )
+
+            if (-not ('PipedPagerConsole' -as [type])) {
+                Add-Type -Path (Join-Path $PSScriptRoot 'PipedPagerConsole.cs') -ErrorAction Stop
+            }
+            $moduleFile = (Resolve-Path (Join-Path $PSScriptRoot '../output/TextMate.psd1')).Path
+            $helper = Join-Path $PSScriptRoot 'PipedPagerConsole.cs'
+            $childScript = @"
+            Import-Module '$($moduleFile.Replace("'", "''"))' -ErrorAction Stop
+            $Command
+            'PAGER-FINISHED'
+"@
+            $childCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childScript))
+            $scriptText = @"
+            Add-Type -Path '$($helper.Replace("'", "''"))' -ErrorAction Stop
+            `$consoleOutput = [PipedPagerConsole]::AttachOutput()
+            try {
+                & (Join-Path `$PSHOME 'pwsh.exe') -NoProfile -EncodedCommand '$childCommand'
+            }
+            finally {
+                `$consoleOutput.Dispose()
+            }
+"@
+            $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($scriptText))
+            [PipedPagerConsole]::Run((Join-Path $PSHOME 'pwsh.exe'), $encodedCommand, $Kitty.IsPresent, $QuitOnText, $Keys, $NextPrompt).GetAwaiter().GetResult()
+        }
+    }
+
+    It 'Unwraps long lines from multiple highlighted documents' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -QuitOnText 'SECOND-DOCUMENT' -Keys "w`e[C" -NextPrompt 'TAIL-MARKER' -Command @'
+            $source = @(('x' * 90 + 'TAIL-MARKER'), 'SECOND-DOCUMENT')
+            $source | Format-PowerShell | Out-Page
+'@
+        $output | Should -Match '(?s)SECOND-DOCUMENT.*TAIL-MARKER.*\?1049l.*PAGER-FINISHED'
+    }
+
+    It 'Stops the calling script when Kitty sends Ctrl+C during streaming' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -Kitty -QuitOnText 'INTERRUPT-READY' -Keys "`e[99;5u" -Command @'
+            try {
+                & {
+                    'INTERRUPT-READY'
+                    Start-Sleep -Milliseconds 500
+                    'next'
+                } | Out-Page
+                'PAGER-CONTINUED'
+            }
+            finally {
+                [Console]::WriteLine('PAGER-FINISHED')
+            }
+'@
+        $output | Should -Match '(?s)\[>1u.*INTERRUPT-READY.*\[<u.*PAGER-FINISHED'
+        $output | Should -Not -Match 'PAGER-CONTINUED'
+    }
+
+    It 'Keeps a short stream on the main screen when requested' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -Command "'first', 'second' | Out-Page -PagingOptions @{ QuitIfOneScreen = `$true }"
+        $output | Should -Match '(?s)first.*second.*PAGER-FINISHED'
+        $output | Should -Not -Match '\?1049h'
+    }
+
+    It 'Opens interactive PowerShell help with pager arguments and returns on q' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -QuitOnText 'Press ? for help' -Command @'
+            $env:PAGER = 'page -R -F'
+            help Format-PowerShell -Full -ErrorAction Stop
+'@
+        $output | Should -Match '(?s)\?1049h.*Format-PowerShell.*Press \? for help.*\?1049l.*PAGER-FINISHED'
+    }
+
+    It 'Starts the interactive pager when the stream exceeds one screen' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -Command '1..100 | ForEach-Object { "line $_" } | Out-Page -PagingOptions @{ QuitIfOneScreen = $true }'
+        $output | Should -Match '(?s)\?1049h.*line 1.*line 90.*\[1/1\].*\?1049l.*PAGER-FINISHED'
+    }
+
+    It 'Keeps a color opened in the preview on later streamed rows' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -QuitOnText '[1/1]' -Command @'
+            & {
+                "`e[31mfirst"
+                2..12 | ForEach-Object { "line $_" }
+                'after promotion'
+            } | Out-Page -PagingOptions @{ QuitIfOneScreen = $true; Search = 'promotion' }
+'@
+        $output | Should -Match '(?s)\?1049h.*\[31m.*after .*promotion.*\?1049l.*PAGER-FINISHED'
+    }
+
+    It 'Finds a late match with a pinned header before the producer finishes' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -QuitOnText '[1/1]' -Command @'
+            & {
+                'HEADER'
+                1..30 | ForEach-Object { "line $_" }
+                Start-Sleep -Milliseconds 250
+                'late match'
+                Start-Sleep -Milliseconds 500
+                'next'
+            } | Out-Page -PagingOptions @{ PinHeader = $true; Search = 'MATCH' }
+'@
+        $output | Should -Match '(?s)HEADER.*late .*match.*\[1/1\].*PAGER-FINISHED'
+    }
+
+    It 'Starts a single highlighted document at its search match' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -QuitOnText '[1/1]' -Command @'
+            $source = (1..40 | ForEach-Object { "Write-Output $_" }) -join "`n"
+            $source | Format-PowerShell | Out-Page -PagingOptions @{ Search = '40'; Wrap = $false }
+'@
+        $output | Should -Match '(?s)Write-Output.*40.*\[1/1\].*PAGER-FINISHED'
+    }
+
+    It 'Allows horizontal navigation when a short stream has a wide line' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -QuitOnText 'Press ? for help' -Command @'
+            ('x' * 100) | Out-Page -PagingOptions @{ Wrap = $false; QuitIfOneScreen = $true }
+'@
+        $output | Should -Match '(?s)\?1049h.*1-1/1.*\?1049l.*PAGER-FINISHED'
+    }
+
+    It 'Starts following a stream even when short-output handling is enabled' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -QuitOnText 'Following  ? help' -Command @'
+            & {
+                'first'
+                Start-Sleep -Milliseconds 500
+                'second'
+            } | Out-Page -PagingOptions @{ Follow = $true; QuitIfOneScreen = $true }
+'@
+        $output | Should -Match '(?s)\?1049h.*Following  \? help.*\?1049l.*PAGER-FINISHED'
+    }
+
+    It 'Searches piped input and restores the terminal with <Terminal>' -Skip:(-not $IsWindows) -TestCases @(
+        @{ Terminal = 'console' }
+        @{ Terminal = 'WezTerm' }
+        @{ Terminal = 'Windows Terminal' }
+    ) {
+        param($Terminal)
+        if (-not ('PipedPagerConsole' -as [type])) {
+            Add-Type -Path (Join-Path $PSScriptRoot 'PipedPagerConsole.cs') -ErrorAction Stop
+        }
+        $moduleFile = (Resolve-Path (Join-Path $PSScriptRoot '../output/TextMate.psd1')).Path
+        $helper = Join-Path $PSScriptRoot 'PipedPagerConsole.cs'
+        $scriptText = @'
+        Add-Type -Path '__HELPER__' -ErrorAction Stop
+        $consoleOutput = [PipedPagerConsole]::AttachOutput()
+        try {
+            $env:TextMateTestModule = '__MODULE__'
+            $env:TERM_PROGRAM = '__PROGRAM__'
+            $env:WT_SESSION = '__SESSION__'
+            1..100 | ForEach-Object { "line $_" } | & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -Command 'Import-Module $env:TextMateTestModule -ErrorAction Stop; $input | page; [PSTextMate.Terminal.TerminalCapabilities]::Current.KittyKeyboardSupport.ToString(); "PAGER-FINISHED"'
+        }
+        finally {
+            $consoleOutput.Dispose()
+        }
+'@
+        $scriptText = $scriptText.Replace('__HELPER__', $helper.Replace("'", "''"))
+        $scriptText = $scriptText.Replace('__MODULE__', $moduleFile.Replace("'", "''"))
+        $kitty = $Terminal -ne 'console'
+        $scriptText = $scriptText.Replace('__PROGRAM__', ($Terminal -eq 'WezTerm' ? 'WezTerm' : ''))
+        $scriptText = $scriptText.Replace('__SESSION__', ($Terminal -eq 'Windows Terminal' ? 'test-session' : ''))
+        $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($scriptText))
+        $output = [PipedPagerConsole]::Run((Join-Path $PSHOME 'pwsh.exe'), $encodedCommand, $kitty).GetAwaiter().GetResult()
+        if ($kitty) {
+            $output | Should -Match '(?s)\[\?u.*\[>1u.*line 1.*line 90.*\[1/1\].*\[<u.*Supported.*PAGER-FINISHED'
+        }
+        else {
+            $output | Should -Match '(?s)\[\?u.*\?1049h.*line 1.*line 90.*\[1/1\].*\?1049l.*Unsupported.*PAGER-FINISHED'
+        }
+    }
+
+    It 'Keeps piped input plain when stdout is redirected for <Command>' -TestCases @(
+        @{ Command = 'Out-Page' }
+        @{ Command = 'Format-PowerShell -Page' }
+    ) {
+        param($Command)
+        $moduleFile = (Resolve-Path (Join-Path $PSScriptRoot '../output/TextMate.psd1')).Path
+        $executable = Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')
+        $childCommand = "Import-Module '$($moduleFile.Replace("'", "''"))' -ErrorAction Stop; `$input | $Command"
+        $output = @('first', 'second') | & $executable -NoProfile -Command $childCommand
+        $LASTEXITCODE | Should -Be 0
+        ($output -join "`n").Trim() | Should -BeExactly "first`nsecond"
+    }
+
     It 'Serializes formatter rendering overrides across runspaces' {
         $check = {
             param($moduleFile, $resultFile)
@@ -160,12 +362,47 @@ namespace TextMateTests {
         $produced.Count | Should -Be 3
     }
 
+    It 'Accepts PowerShell help through PAGER with <Pager>' -TestCases @(
+        @{ Pager = 'Out-Page' }
+        @{ Pager = 'page' }
+        @{ Pager = 'page -R -F' }
+        @{ Pager = 'Out-Page -PagingOptions' }
+    ) {
+        param($Pager)
+        $moduleFile = (Resolve-Path (Join-Path $PSScriptRoot '../output/TextMate.psd1')).Path
+        $executable = Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')
+        $childCommand = @"
+        Import-Module '$($moduleFile.Replace("'", "''"))' -ErrorAction Stop
+        `$env:PAGER = '$Pager'
+        help Format-PowerShell -Full -ErrorAction Stop
+"@
+        $output = & $executable -NoProfile -NonInteractive -Command $childCommand
+        $LASTEXITCODE | Should -Be 0
+        ($output -join "`n") | Should -Match 'Format-PowerShell'
+        ($output -join "`n") | Should -Match 'Background'
+    }
+
     It 'Has command metadata and help' {
         $cmd = Get-Command Out-Page -ErrorAction Stop
         $cmd | Should -Not -BeNullOrEmpty
+        $cmd.ParameterSets.Count | Should -Be 1
+        $cmd.Parameters['PagingOptions'].Attributes.Position | Should -Contain ([int]::MinValue)
+        $cmd.Parameters['PagingOptions'].Attributes.ValueFromPipeline | Should -Not -Contain $true
+        $cmd.Parameters.Keys | Should -Not -Contain 'Path'
+        $cmd.Parameters.Keys | Should -Not -Contain 'QuitIfOneScreen'
+        $cmd.Parameters['EaterOfArgs'].Attributes.DontShow | Should -Contain $true
+        Get-Command -Module TextMate -Name Show-TextMatePage -ErrorAction Ignore | Should -BeNullOrEmpty
 
         $help = Get-Help Out-Page -Full
         $help.Synopsis | Should -Not -BeNullOrEmpty
+    }
+
+    It 'Rejects unknown option names during parameter binding' {
+        { 'input' | Out-Page -PagingOptions @{ Path = 'unused.txt' } } | Should -Throw
+    }
+
+    It 'Rejects a search longer than the pager editor can hold' {
+        { 'input' | Out-Page -PagingOptions @{ Search = 'a' * 257 } } | Should -Throw -ErrorId 'PagerSearchTooLong*'
     }
 
     It 'Preserves formatter styles without changing the producer rendering preference <Rendering>' -TestCases @(

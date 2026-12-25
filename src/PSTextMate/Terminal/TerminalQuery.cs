@@ -7,38 +7,50 @@ internal interface ITerminalQueryTransport {
     bool IsRedirected { get; }
     bool KeyAvailable { get; }
     long ElapsedMilliseconds { get; }
-    char Read();
+    char? Read();
     void Write(string text);
     void Wait();
     IDisposable? EnterQueryMode();
+    bool SaveInput(string text) => false;
+    bool MayReplyAfterDa1 => false;
 }
 
-internal sealed class ConsoleQueryTransport : ITerminalQueryTransport {
+internal sealed class ConsoleQueryTransport(PagerKeyboard? keyboard = null) : ITerminalQueryTransport {
+    private StringBuilder? _pending;
+    internal string? PendingInput => _pending?.ToString();
+    public bool MayReplyAfterDa1 => OperatingSystem.IsWindows();
+
+    public bool SaveInput(string text) {
+        if (keyboard is null)
+            return false;
+        (_pending ??= new StringBuilder()).Append(text);
+        return true;
+    }
     private readonly Stopwatch _timer = Stopwatch.StartNew();
-    public bool IsRedirected => Console.IsInputRedirected || Console.IsOutputRedirected;
-    public bool KeyAvailable => Console.KeyAvailable;
+    public bool IsRedirected => Console.IsOutputRedirected || keyboard is null && Console.IsInputRedirected;
+    public bool KeyAvailable => keyboard?.HasInput ?? Console.KeyAvailable;
     public long ElapsedMilliseconds => _timer.ElapsedMilliseconds;
-    public char Read() => Console.ReadKey(intercept: true).KeyChar;
+    public char? Read() => keyboard is null ? Console.ReadKey(intercept: true).KeyChar : keyboard.ReadCharacter();
     public void Write(string text) {
         Console.Out.Write(text);
         Console.Out.Flush();
     }
     public void Wait() => Thread.Sleep(1);
-    public IDisposable? EnterQueryMode() => ConsoleModeLease.EnterQuery();
+    public IDisposable? EnterQueryMode() => keyboard is null ? ConsoleModeLease.EnterQuery() : null;
 }
 
 /// <summary>
-/// One bounded batch of terminal queries, ported from the Sixel module. Device attributes (DA1) come last and
-/// fence the batch: every terminal answers them, so once they arrive no late reply can reach the line editor.
+/// One bounded batch of terminal queries, ported from the Sixel module. Device attributes (DA1) come last.
+/// ConPTY may answer DA1 before the outer terminal replies to the keyboard query.
 /// One batch, one timeout, no retry.
 /// </summary>
 internal static class TerminalQuery {
     internal const int TimeoutMilliseconds = 1500;
 
-    /// <summary>Kitty graphics query, XTVERSION, cell size, window pixels, window cells, then DA1.</summary>
-    internal const string Probe = KittyFeatureProbe.Query + "\u001b[16t\u001b[14t\u001b[18t\u001b[c";
+    /// <summary>Query keyboard flags immediately before DA1 so its reply bounds the keyboard test.</summary>
+    internal const string Probe = KittyFeatureProbe.Query + "\u001b[16t\u001b[14t\u001b[18t\u001b[?u\u001b[c";
 
-    /// <summary>The replies, ending with DA1; empty when the terminal did not answer in time or input was lost.</summary>
+    /// <summary>The replies, including DA1, or an empty string if the query was interrupted or timed out.</summary>
     internal static string Read(ITerminalQueryTransport transport) {
         try {
             // Pending input belongs to the user: never drain it to make room for replies.
@@ -47,16 +59,24 @@ internal static class TerminalQuery {
             using IDisposable? mode = transport.EnterQueryMode();
             var result = new StringBuilder();
             var sequence = new StringBuilder();
-            long started = transport.ElapsedMilliseconds;
+            long deadline = transport.ElapsedMilliseconds + TimeoutMilliseconds;
+            bool keyboardReply = false;
+            bool deviceAttributes = false;
             transport.Write(Probe);
-            while (transport.ElapsedMilliseconds - started < TimeoutMilliseconds) {
+            while (transport.ElapsedMilliseconds < deadline) {
                 if (!transport.KeyAvailable) {
                     transport.Wait();
                     continue;
                 }
-                char value = transport.Read();
-                if (sequence.Length == 0 && value != '\u001b')
-                    return string.Empty; // The user typed: input ownership was lost.
+                if (transport.Read() is not char value)
+                    continue;
+                if (sequence.Length == 1 && sequence[0] == '\u001b' && value == '\u001b' && transport.SaveInput("\u001b"))
+                    sequence.Clear();
+                if (sequence.Length == 0 && value != '\u001b') {
+                    if (!transport.SaveInput(value.ToString()))
+                        return string.Empty;
+                    continue;
+                }
                 sequence.Append(value);
                 if (sequence.Length > 4096)
                     return string.Empty;
@@ -64,10 +84,29 @@ internal static class TerminalQuery {
                     continue;
                 string reply = sequence.ToString();
                 sequence.Clear();
+                if (reply.StartsWith("\u001bO", StringComparison.Ordinal) && transport.SaveInput(reply))
+                    continue;
+                if (reply.StartsWith("\u001b[", StringComparison.Ordinal) && !reply.StartsWith("\u001b[?", StringComparison.Ordinal)
+                    && reply[^1] != 't' && transport.SaveInput(reply))
+                    continue;
                 result.Append(reply);
-                if (reply.StartsWith("\u001b[?", StringComparison.Ordinal) && reply[^1] == 'c')
+                if (!reply.StartsWith("\u001b[?", StringComparison.Ordinal))
+                    continue;
+                if (reply[^1] == 'u')
+                    keyboardReply = true;
+                if (reply[^1] == 'c') {
+                    deviceAttributes = true;
+                    // ConPTY can answer DA1 itself before the outer terminal sees CSI ? u.
+                    if (transport.MayReplyAfterDa1)
+                        deadline = Math.Min(deadline, transport.ElapsedMilliseconds + 60);
+                }
+                if (deviceAttributes && (keyboardReply || !transport.MayReplyAfterDa1))
                     return result.ToString();
             }
+            if (sequence.Length == 1 && sequence[0] == '\u001b')
+                transport.SaveInput("\u001b");
+            if (deviceAttributes)
+                return result.ToString();
         }
         catch (InvalidOperationException) {
         }
@@ -81,7 +120,7 @@ internal static class TerminalQuery {
         if (length < 3)
             return false;
         char last = sequence[length - 1];
-        if (sequence[1] == '[')
+        if (sequence[1] is '[' or 'O')
             return last is >= '@' and <= '~';
         return (last == '\\' && sequence[length - 2] == '\u001b') || (sequence[1] == ']' && last == '\a');
     }
@@ -90,10 +129,12 @@ internal static class TerminalQuery {
     internal sealed record Result(bool? Kitty, bool? Sixel, bool? GoodImage, string? Identity, int CellWidth, int CellHeight) {
         internal KittyFeatures Features { get; init; }
         internal KittyFeatures KnownFeatures { get; init; }
+        internal int? KeyboardFlags { get; init; }
     }
 
     internal static Result Parse(ReadOnlySpan<char> response) {
         bool? sixel = null, good = null;
+        int? keyboardFlags = null;
         KittyCapabilities kitty = default;
         string? identity = null;
         int cellWidth = 0, cellHeight = 0, pixelWidth = 0, pixelHeight = 0, columns = 0, rows = 0;
@@ -101,6 +142,10 @@ internal static class TerminalQuery {
             ReadOnlySpan<char> segment = response[range];
             if (segment.StartsWith("_G", StringComparison.Ordinal)) {
                 KittyFeatureProbe.Read(segment, ref kitty);
+            }
+            else if (segment.StartsWith("[?", StringComparison.Ordinal) && segment.EndsWith('u')
+                && int.TryParse(segment[2..^1], NumberStyles.None, CultureInfo.InvariantCulture, out int flags)) {
+                keyboardFlags = flags;
             }
             else if (segment.StartsWith("[?", StringComparison.Ordinal) && segment.EndsWith('c')) {
                 sixel = good = false;
@@ -131,7 +176,7 @@ internal static class TerminalQuery {
         // The kitty reply is only conclusive once the fence arrived; a missing reply then means no support.
         bool? transmission = kitty.Transmission ?? (sixel is not null ? false : null);
         return new(transmission, sixel, good, identity, cellWidth, cellHeight) {
-            Features = kitty.Supported, KnownFeatures = kitty.Known
+            Features = kitty.Supported, KnownFeatures = kitty.Known, KeyboardFlags = keyboardFlags
         };
     }
 

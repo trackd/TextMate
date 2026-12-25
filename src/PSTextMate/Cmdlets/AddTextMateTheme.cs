@@ -3,7 +3,7 @@ using Tint.Loading;
 namespace PSTextMate.Commands;
 
 /// <summary>Registers a local TextMate theme for future documents.</summary>
-[Cmdlet(VerbsCommon.Add, "TextMateTheme", SupportsShouldProcess = true)]
+[Cmdlet(VerbsCommon.Add, "TextMateTheme", SupportsShouldProcess = true, HelpUri = "https://x64.se/TextMate/cmdlets/add-textmatetheme/")]
 [OutputType(typeof(string))]
 public sealed class AddTextMateThemeCmdlet : PSCmdlet {
     [Parameter(Mandatory = true, Position = 0, ValueFromPipelineByPropertyName = true)]

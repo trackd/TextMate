@@ -5,6 +5,280 @@ using Xunit;
 namespace PSTextMate.Tests;
 
 public sealed partial class PagerTests {
+    [Fact]
+    public void ReapplyingQueryWithSmartCase_RepaintsPreviouslyHighlightedRows() {
+        PagerState state = Create("ABC\nabc");
+        state.SetQuery("ABC");
+        var terminal = new FakeTerminal();
+        using var frame = new PagerFrame();
+        frame.Draw(state, terminal);
+        Assert.Contains("48;2;255;165;0", terminal.Output.ToString());
+        terminal.Output.Clear();
+        state.Handle(Key(ConsoleKey.Oem2, '/'));
+        state.Handle(Key(ConsoleKey.S, 's', control: true));
+        state.Handle(Key(ConsoleKey.Enter));
+        frame.Draw(state, terminal);
+        Assert.Single(state.Hits);
+        Assert.Contains("abc", terminal.Output.ToString());
+        Assert.DoesNotContain("48;2;255;165;0", terminal.Output.ToString());
+    }
+
+    [Fact]
+    public void StreamingWrapToggle_ReplacesRowsCachedAtThePreviousWidth() {
+        using var spool = new PagerSpool();
+        spool.Append("abcdefghij\nnext\nlast");
+        var state = new PagerState(spool);
+        state.Resize(6, 5);
+        var terminal = new FakeTerminal { Width = 6, Height = 5 };
+        using var frame = new PagerFrame();
+        frame.Draw(state, terminal);
+        Assert.Contains("fghij", terminal.Output.ToString());
+        terminal.Output.Clear();
+        state.Handle(Key(ConsoleKey.W, 'w'));
+        frame.Draw(state, terminal);
+        Assert.Contains("next", terminal.Output.ToString());
+        Assert.DoesNotContain("fghij", terminal.Output.ToString());
+    }
+
+    [Fact]
+    public void Reflow_PreservesMarksPreviousJumpAndSelectionAcrossInsertedNewlines() {
+        PagerState state = Create(new string('x', 30) + "\nanchor\nsecond\nthird\nfourth", 7, 2);
+        state.Handle(Key(ConsoleKey.D6, '6'));
+        state.Handle(Key(ConsoleKey.G, 'g'));
+        state.Handle(Key(ConsoleKey.M, 'm'));
+        state.Handle(Key(ConsoleKey.A, 'a'));
+        state.Handle(Key(ConsoleKey.V, 'v'));
+        state.Handle(Key(ConsoleKey.G, 'G', shift: true));
+        state.Resize(50, 2);
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        Assert.Equal("anchor", Text(state));
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        Assert.Equal("fourth", Text(state));
+        string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try {
+            state.Handle(Key(ConsoleKey.S, 's'));
+            foreach (char character in path)
+                state.Handle(Key(ConsoleKey.A, character));
+            state.Handle(Key(ConsoleKey.Enter));
+            string[] expected = ["anchor", "second", "third", "fourth"];
+            Assert.Equal(expected, File.ReadAllLines(path));
+        }
+        finally {
+            File.Delete(path);
+        }
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        state.Handle(Key(ConsoleKey.A, 'a'));
+        Assert.Equal("anchor", Text(state));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SectionJumps_UseRenderedMarkdownHeadings(bool streaming) {
+        var view = new TextMateView(SyntaxHighlighter.Highlight("# First\n\nBody\n\n## Second\n\nMore\n\nThird\n=====", "markdown"));
+        using var spool = new PagerSpool();
+        spool.Append(view.Layout(40));
+        var state = streaming ? new PagerState(spool) : new PagerState(view);
+        state.Resize(40, 2);
+        state.Handle(Key(ConsoleKey.Oem6, ']'));
+        Assert.True(state.ReadLine(state.Top).IsHeading);
+        Assert.Equal("Second", Text(state));
+        state.Handle(Key(ConsoleKey.Oem6, ']'));
+        Assert.True(state.ReadLine(state.Top).IsHeading);
+        Assert.Equal("Third", Text(state));
+        state.Handle(Key(ConsoleKey.Oem4, '['));
+        Assert.True(state.ReadLine(state.Top).IsHeading);
+        Assert.Equal("Second", Text(state));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SearchWindow_RemainsNavigableAfterUnwrapping(bool streaming) {
+        string text = new string('x', 100001);
+        using var spool = new PagerSpool();
+        spool.Append(text);
+        var state = streaming ? new PagerState(spool) : new PagerState(new TextMateView(SyntaxHighlighter.PlainText(text)));
+        state.Resize(81, 6);
+        state.SetQuery("x");
+        state.Handle(Key(ConsoleKey.N, 'N', shift: true));
+        Assert.True(state.Hits[state.SelectedHit].Line > 0);
+        state.Handle(Key(ConsoleKey.W, 'w'));
+        Assert.Single(state.Hits);
+        Assert.Equal(100000L, state.Hits[0].Start);
+        state.Handle(Key(ConsoleKey.N, 'n'));
+        Assert.Equal(100000L, state.Hits[state.SelectedHit].Start);
+        state.Handle(Key(ConsoleKey.N, 'n'));
+        Assert.Equal(0L, state.Hits[state.SelectedHit].Start);
+    }
+
+    [Fact]
+    public void Options_ApplyBeforeLayoutAndRevealAnOffscreenMatch() {
+        var options = new PagingOptions { Wrap = false, PinHeader = true, Search = "NEEDLE" };
+        var view = new TextMateView(SyntaxHighlighter.PlainText("header\none\ntwo\n0123456789needle\nlast"));
+        var state = new PagerState(view, options);
+        state.Resize(9, 3);
+        Assert.Equal(5, state.LineCount);
+        Assert.Equal(1, state.HeaderRows);
+        Assert.Equal(3, state.Top);
+        Assert.Equal(0, state.SelectedHit);
+        using var buffer = new TextBufferWriter();
+        PagerFrame.RenderLine(state, state.Top, buffer);
+        Assert.Contains("needle", buffer.ToString());
+        Assert.Contains("48;2;255;224;138", buffer.ToString());
+        state.Handle(Key(ConsoleKey.W, 'w'));
+        Assert.Equal(0, state.HorizontalOffset);
+        Assert.Equal(6, state.LineCount);
+        state.Handle(Key(ConsoleKey.P, 'p'));
+        Assert.Equal(0, state.HeaderRows);
+    }
+
+    [Fact]
+    public void Options_KeepMarkdownLayoutWithinTheViewport() {
+        var view = new TextMateView(SyntaxHighlighter.Highlight("# Heading\n\nSome text", "markdown"));
+        var state = new PagerState(view, new PagingOptions { Wrap = false });
+        state.Resize(40, 8);
+        state.Handle(Key(ConsoleKey.RightArrow));
+        Assert.Equal(0, state.HorizontalOffset);
+        Assert.Contains("Heading", state.Document.Text);
+    }
+
+    [Fact]
+    public void SaveSelection_JoinsWrappedLinesAndNeverOverwritesAnExistingFile() {
+        string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try {
+            PagerState state = Create("abcdef\nsecond\nthird", 5, 2);
+            state.Handle(Key(ConsoleKey.V, 'v'));
+            state.Handle(Key(ConsoleKey.DownArrow));
+            state.Handle(Key(ConsoleKey.DownArrow));
+            Save();
+            Assert.Equal("abcdef" + Environment.NewLine + "seco" + Environment.NewLine, File.ReadAllText(path));
+            File.WriteAllText(path, "preserve");
+            Save();
+            Assert.Equal("preserve", File.ReadAllText(path));
+
+            void Save() {
+                state.Handle(Key(ConsoleKey.S, 's'));
+                foreach (char character in path)
+                    state.Handle(Key(ConsoleKey.A, character));
+                state.Handle(Key(ConsoleKey.Enter));
+            }
+        }
+        finally {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Navigation_MarksSurviveReflowAndJumpsCanBeReversed() {
+        PagerState state = Create();
+        state.Handle(Key(ConsoleKey.D4, '4'));
+        state.Handle(Key(ConsoleKey.D2, '2'));
+        state.Handle(Key(ConsoleKey.G, 'g'));
+        Assert.Equal(41, state.Top);
+        state.Handle(Key(ConsoleKey.M, 'm'));
+        state.Handle(Key(ConsoleKey.A, 'a'));
+        state.Handle(Key(ConsoleKey.D5, '5'));
+        state.Handle(Key(ConsoleKey.D0, '0'));
+        state.Handle(Key(ConsoleKey.D5, '%', shift: true));
+        Assert.Equal(49, state.Top);
+        state.Resize(80, 8);
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        state.Handle(Key(ConsoleKey.A, 'a'));
+        Assert.Equal(41, state.Top);
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        Assert.Equal(49, state.Top);
+    }
+
+    [Fact]
+    public void Navigation_ClipsWholeGraphemesAndPinsFirstRow() {
+        PagerState state = Create("header\nabc界defghijkl\nlast", width: 9, height: 3);
+        state.Handle(Key(ConsoleKey.W, 'w'));
+        state.Handle(Key(ConsoleKey.P, 'p'));
+        Assert.Equal(1, state.Top);
+        Assert.Equal(3, state.LineCount);
+        state.Handle(Key(ConsoleKey.RightArrow));
+        using var buffer = new TextBufferWriter();
+        PagerFrame.RenderLine(state, 1, buffer);
+        Assert.Equal("界defghi", TerminalSequence().Replace(buffer.ToString(), ""));
+        state.Handle(Key(ConsoleKey.W, 'w'));
+        Assert.Equal(0, state.HorizontalOffset);
+        Assert.Equal(4, state.LineCount);
+    }
+
+    [Fact]
+    public void Search_CrossesBoundedWindowsInBothDirections() {
+        PagerState state = Create(new string('x', 100001), width: 100010);
+        state.SetQuery("x");
+        Assert.True(state.HitsTruncated);
+        state.Handle(Key(ConsoleKey.N, 'N', shift: true));
+        Assert.Equal(100000L, state.Hits[state.SelectedHit].Start);
+        state.Handle(Key(ConsoleKey.N, 'N', shift: true));
+        Assert.Equal(99999L, state.Hits[state.SelectedHit].Start);
+        state.Handle(Key(ConsoleKey.N, 'n'));
+        Assert.Equal(100000L, state.Hits[state.SelectedHit].Start);
+        state.Handle(Key(ConsoleKey.N, 'n'));
+        Assert.Equal(0L, state.Hits[state.SelectedHit].Start);
+    }
+
+    [Fact]
+    public void Search_RegexSmartCaseAndHistoryAreOptIn() {
+        PagerState state = Create("abc1 ABC2 ABC3");
+        state.Handle(Key(ConsoleKey.Oem2, '/'));
+        state.Handle(Key(ConsoleKey.R, control: true));
+        state.Handle(Key(ConsoleKey.S, control: true));
+        foreach (char character in "ABC[0-9]")
+            state.Handle(Key(ConsoleKey.A, character));
+        state.Handle(Key(ConsoleKey.Enter));
+        Assert.Equal(2, state.Hits.Count);
+        state.Handle(Key(ConsoleKey.Oem2, '/'));
+        state.Handle(Key(ConsoleKey.U, control: true));
+        state.Handle(Key(ConsoleKey.A, '['));
+        state.Handle(Key(ConsoleKey.Enter));
+        Assert.NotNull(state.SearchError);
+        state.Handle(Key(ConsoleKey.Oem2, '/'));
+        state.Handle(Key(ConsoleKey.UpArrow));
+        state.Handle(Key(ConsoleKey.UpArrow));
+        state.Handle(Key(ConsoleKey.Enter));
+        Assert.Equal(2, state.Hits.Count);
+    }
+
+    [Fact]
+    public void Spool_IndexesAndSearchesBeyondInt32Offsets() {
+        using var spool = new PagerSpool();
+        typeof(PagerSpool).GetField("_offset", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(spool, (long)int.MaxValue);
+        spool.Append("a\nneedle", TextStyle.Plain);
+        var state = new PagerState(spool);
+        state.Resize(5, 3);
+        state.SetQuery("needle");
+        Assert.Equal((long)int.MaxValue + 2, Assert.Single(state.Hits).Start);
+        Assert.Equal(2, spool.LineAt((long)int.MaxValue + 6));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Pager_ThemeBackgroundSurvivesDocumentAndSpool(bool background, bool streaming) {
+        HighlightedDocument document = DocumentPresentation.Prepare(
+            SyntaxHighlighter.Highlight("plain text", "plaintext", lineNumbers: true),
+            new RendererOptions { Background = background });
+        using var spool = new PagerSpool();
+        spool.Append(document);
+        var state = streaming ? new PagerState(spool) : new PagerState(new TextMateView(document));
+        state.Resize(40, 6);
+        var terminal = new FakeTerminal { Width = 40, Height = 6 };
+        using var frame = new PagerFrame();
+        frame.Draw(state, terminal);
+        Assert.Contains("38;2;212;212;212", terminal.Output.ToString());
+        Assert.Equal(background, terminal.Output.ToString().Contains("48;2;30;30;30", StringComparison.Ordinal));
+    }
+
     [GeneratedRegex("\u001b\\[[0-?]*[ -/]*[@-~]")]
     private static partial Regex TerminalSequence();
     private static PagerState Create(string? source = null, int width = 40, int height = 6) {
@@ -219,8 +493,8 @@ public sealed partial class PagerTests {
     }
 
     private static string Text(PagerState state) {
-        HighlightedLine line = state.Document.Lines.Span[state.Top];
-        return state.Document.Text.Substring(line.Start, line.Length);
+        PagerLine row = state.ReadLine(state.Top);
+        return row.Document.Text.Substring(row.Line.Start, row.Line.Length);
     }
 
     [Fact]

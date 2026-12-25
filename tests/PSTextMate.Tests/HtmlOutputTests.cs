@@ -6,6 +6,16 @@ namespace PSTextMate.Tests;
 
 public sealed partial class HtmlOutputTests {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Html_ThemeBackgroundIsOptionalAndExplicitBackgroundSurvives(bool background) {
+        HighlightedDocument document = VT.Parse("plain\u001b[48;2;1;2;3mexplicit\u001b[0m");
+        string html = Assert.IsType<string>(OutputRenderer.Render(document, OutputFormat.Html, new RendererOptions { Background = background }));
+        Assert.Equal(background, html.Contains("background-color:#1e1e1e", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("background-color:#010203", html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
     [InlineData("漢", 2)]
     [InlineData("🦊", 2)]
     [InlineData("👍🏽", 2)]

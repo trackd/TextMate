@@ -10,6 +10,11 @@ internal sealed partial class PagerFrame : IDisposable {
         "n / N              Next / previous match", "F                  Follow arriving output",
         "c                  Clear search", "?                  Key bindings",
         "q, Escape, Ctrl+C  Quit", "", "Search: Enter applies, Escape cancels; arrows, Home/End, Delete and Backspace edit.",
+        "42g / 50%          Jump to row / percent", "ma / 'a / ''       Set / go to mark / return",
+        "[ / ]              Previous / next section", "p                  Pin first row",
+        "w, ← / →           Toggle wrap, scroll horizontally",
+        "Ctrl+B             Search backward", "Ctrl+R / Ctrl+S    Regex / smart case while editing",
+        "↑ / ↓ in search    Search history", "v / s              Select from top / save to a new file",
         "Press any key to return."
     ];
     private readonly Dictionary<int, int> _rows = [];
@@ -25,9 +30,11 @@ internal sealed partial class PagerFrame : IDisposable {
     private int _next;
     private bool _invalidate;
     private HighlightedDocument? _document;
-    private int _searchVersion = -1;
+    private int _hitSetVersion;
+    private int _selectionVersion;
+    private int _layoutVersion;
     private int _width;
-    private string _query = string.Empty;
+    private int _horizontalOffset;
     private PagerHit? _selectedHit;
     private long _revision;
     private string _panelTop = string.Empty;
@@ -47,7 +54,8 @@ internal sealed partial class PagerFrame : IDisposable {
             _invalidate = true;
         if (_previous.Length != state.Height)
             ResizeBuffers(state.Height);
-        if (!ReferenceEquals(_document, state.Document) || _query != state.Query || _width != state.Width) {
+        if (!ReferenceEquals(_document, state.Document) || _layoutVersion != state.LayoutVersion ||
+            _hitSetVersion != state.HitSetVersion || _width != state.Width || _horizontalOffset != state.HorizontalOffset) {
             if (_width != state.Width) {
                 _panelTop = PanelFrame.Border(state.Width);
                 _panelBottom = PanelFrame.Border(state.Width, bottom: true);
@@ -60,15 +68,17 @@ internal sealed partial class PagerFrame : IDisposable {
             foreach (CachedRow slot in _cache)
                 slot.Line = -1;
             _document = state.Document;
+            _layoutVersion = state.LayoutVersion;
             _width = state.Width;
+            _horizontalOffset = state.HorizontalOffset;
         }
-        else if (_searchVersion != state.SearchVersion) {
+        else if (_selectionVersion != state.SelectionVersion) {
             InvalidateHit(state, _selectedHit);
             if (state.SelectedHit >= 0)
                 InvalidateHit(state, state.Hits[state.SelectedHit]);
         }
-        _searchVersion = state.SearchVersion;
-        _query = state.Query;
+        _hitSetVersion = state.HitSetVersion;
+        _selectionVersion = state.SelectionVersion;
         _selectedHit = state.SelectedHit >= 0 ? state.Hits[state.SelectedHit] : null;
         _frame.Clear();
         for (int row = 0; row < state.ContentRows; row++) {
@@ -76,7 +86,7 @@ internal sealed partial class PagerFrame : IDisposable {
                 UpdateRow(row + state.SearchRows, row < HelpLines.Length ? Clip(HelpLines[row], state.Width) : []);
             }
             else {
-                int line = state.Top + row;
+                int line = row < state.HeaderRows ? 0 : state.Top + row - state.HeaderRows;
                 if (line >= state.LineCount) {
                     UpdateRow(row + state.SearchRows, []);
                 }
@@ -204,23 +214,26 @@ internal sealed partial class PagerFrame : IDisposable {
 
     private void EmitRow(int row, ReadOnlySpan<char> value) => VT.WriteRow(_frame, row + 1, value);
 
-    private static void RenderLine(PagerState state, int index, TextBufferWriter output) {
+    internal static void RenderLine(PagerState state, int index, TextBufferWriter output) {
         PagerLine row = state.ReadLine(index);
         HighlightedDocument document = row.Document;
         HighlightedLine line = row.Line;
         int available = state.Width;
+        TextStyle defaults = row.DefaultStyle ?? document.DefaultStyle;
         if (row.LineNumberTotal > 0) {
             Span<char> gutter = stackalloc char[13];
             int length = LineNumberGutter.Format(gutter, row.LineNumber, row.LineNumberTotal);
             int fit = TerminalCells.Fit(gutter[..length], available);
-            output.Write(gutter[..fit]);
+            TextOutput.Write(output, gutter[..fit], defaults, ansi: !state.PlainText);
             available -= TerminalCells.Measure(gutter[..fit]);
         }
-        int end = line.Start + TerminalCells.Fit(document.Text.AsSpan(line.Start, line.Length), available);
+        ReadOnlySpan<char> text = document.Text.AsSpan(line.Start, line.Length);
+        int skip = state.HorizontalOffset == 0 ? 0 : TerminalCells.Fit(text, state.HorizontalOffset);
+        int cursor = line.Start + skip;
+        int end = cursor + TerminalCells.Fit(text[skip..], available);
         int imageStart = -1;
         int imageEnd = -1;
-        FindImage(line.Start);
-        int cursor = line.Start;
+        FindImage(cursor);
         int hitIndex = state.FirstHit(cursor + row.Offset);
         foreach (StyledRange range in document.Ranges.Span.Slice(line.FirstRange, line.RangeCount)) {
             if (cursor >= end)
@@ -263,7 +276,9 @@ internal sealed partial class PagerFrame : IDisposable {
                     hitIndex++;
                 PagerHit? hit = hitIndex < state.Hits.Count ? state.Hits[hitIndex] : null;
                 bool matches = hit is { } current && current.Start <= cursor + row.Offset;
-                int next = hit is { } match ? Math.Min(finish, matches ? match.Start + match.Length - row.Offset : match.Start - row.Offset) : finish;
+                int next = hit is { } match
+                    ? (int)Math.Min(finish, (matches ? match.Start + match.Length : match.Start) - row.Offset)
+                    : finish;
                 if (imageStart >= 0 && cursor < imageEnd) {
                     if (cursor >= imageStart) {
                         next = Math.Min(next, imageEnd);
@@ -274,7 +289,7 @@ internal sealed partial class PagerFrame : IDisposable {
                     }
                     next = Math.Min(next, imageStart);
                 }
-                TextStyle effective = matches ? style with { Foreground = 0, Background = hitIndex == state.SelectedHit ? 0xffe08a : 0xffa500, Hyperlink = null } : style;
+                TextStyle effective = matches ? style with { Foreground = 0, Background = hitIndex == state.SelectedHit ? 0xffe08a : 0xffa500, Hyperlink = null } : style.ResolveDefaults(defaults);
                 TextOutput.Write(output, document.Text.AsSpan(cursor, next - cursor), effective, ansi: !state.PlainText);
                 cursor = next;
             }
@@ -282,8 +297,12 @@ internal sealed partial class PagerFrame : IDisposable {
     }
 
     private void WriteStatus(PagerState state) {
-        int end = Math.Min(state.LineCount, state.Top + Math.Max(1, state.ContentRows));
+        int end = Math.Min(state.LineCount, state.Top + state.BodyRows);
         _keys.Clear();
+        if (state.Notice is not null) {
+            _keys.Write(state.Notice);
+            return;
+        }
         _keys.Write(' ');
         _keys.Write(state.Top + 1);
         _keys.Write('-');
@@ -310,9 +329,10 @@ internal sealed partial class PagerFrame : IDisposable {
                 _keys.Write(" L");
                 _keys.Write(hit.Line + 1);
                 _keys.Write(":C");
-                _keys.Write(TerminalCells.Measure(row.Document.Text.AsSpan(line.Start, hit.Start - row.Offset - line.Start)) + 1);
+                _keys.Write(TerminalCells.Measure(row.Document.Text.AsSpan(line.Start, (int)(hit.Start - row.Offset - line.Start))) + 1);
             }
-            _keys.Write("  /");
+            _keys.Write("  ");
+            _keys.Write(state.SearchError ?? state.SearchPrefix);
             _keys.Write(state.Query);
         }
         else {
@@ -324,7 +344,7 @@ internal sealed partial class PagerFrame : IDisposable {
         // The producer can append between RefreshSource and this frame (including 9 -> 10 rows).
         // Size and format every count from the same snapshot.
         int count = state.LineCount;
-        int end = Math.Min(count, state.Top + Math.Max(1, state.ContentRows));
+        int end = Math.Min(count, state.Top + state.BodyRows);
         int digits = LineNumberGutter.Digits(Math.Max(1, count));
         int statusWidth = (digits * 3) + 4;
         int chartWidth = Math.Clamp(state.Width / 4, 14, 40);
@@ -332,10 +352,11 @@ internal sealed partial class PagerFrame : IDisposable {
         TextGeometry.DistributeColumns(state.Width - 2, 0, [0, statusWidth, chartWidth], columns, out _);
         int keysWidth = columns[0];
         _keys.Clear();
-        _keys.Write(state.Editing ? "Search: Enter Apply  Esc Cancel"
-            : state.IsStreaming ? state.Follow ? "Following  ? help" : "Streaming  F follow  ? help" : "Press ? for help");
+        _keys.Write(state.Notice ?? (state.Saving ? "Save: Enter Write  Esc Cancel" : state.Editing ? "Search: Enter Apply  Esc Cancel"
+            : state.IsStreaming ? state.Follow ? "Following  ? help" : "Streaming  F follow  ? help" : "Press ? for help"));
         if (state.Query.Length > 0) {
-            _keys.Write("  /");
+            _keys.Write("  ");
+            _keys.Write(state.SearchError ?? state.SearchPrefix);
             _keys.Write(state.Query);
             _keys.Write(" [");
             _keys.Write(state.SelectedHit + 1);
@@ -378,7 +399,10 @@ internal sealed partial class PagerFrame : IDisposable {
                 output.Write('/');
             return state.Width > 0 ? 1 : 0;
         }
-        int available = Math.Max(0, state.Width - (state.SearchRows == 3 ? 5 : 2));
+        string prefixText = state.Saving ? "Save " : state.SearchPrefix;
+        if (prefixText.Length >= state.Width - (state.SearchRows == 3 ? 4 : 1))
+            prefixText = state.Saving ? ">" : "/";
+        int available = Math.Max(0, state.Width - (state.SearchRows == 3 ? 4 : 1) - prefixText.Length);
         int first = 0;
         while (first < state.InputCursor && TerminalCells.Measure(state.Input[first..state.InputCursor]) >= available)
             first += TerminalCells.NextClusterLength(state.Input[first..]);
@@ -393,13 +417,13 @@ internal sealed partial class PagerFrame : IDisposable {
         int remaining = Math.Max(0, available - prefixCells - cursorCells);
         ReadOnlySpan<char> tail = state.Input[(state.InputCursor + after)..];
         ReadOnlySpan<char> suffix = tail[..TerminalCells.Fit(tail, remaining)];
-        output.Write('/');
+        output.Write(prefixText);
         output.Write(prefix);
         VT.WriteStyle(output, TextStyle.Plain.WithDecoration(TextDecoration.Underline));
         output.Write(after == 0 ? "_" : cursor);
         output.Write(VT.Reset);
         output.Write(suffix);
-        return 1 + prefixCells + cursorCells + TerminalCells.Measure(suffix);
+        return prefixText.Length + prefixCells + cursorCells + TerminalCells.Measure(suffix);
     }
 
     private static void WriteHelp(TextBufferWriter output, ReadOnlySpan<char> text) {

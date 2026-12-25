@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace PSTextMate.Pager;
 
 internal sealed partial class PagerSpool {
-    private const int ImageEntrySize = 32;
+    private const int ImageEntrySize = 36;
     private FileStream? _images;
     private int _imageCount;
     private int _cachedImageIndex = -1;
@@ -26,12 +26,12 @@ internal sealed partial class PagerSpool {
             _data.Write(MemoryMarshal.AsBytes(image.Payload.Span));
             entry.Clear();
             BitConverter.TryWriteBytes(entry, checked(_offset + document.Lines.Span[bounds.Row].Start));
-            BitConverter.TryWriteBytes(entry[4..], bounds.Column);
-            BitConverter.TryWriteBytes(entry[8..], bounds.Width);
-            BitConverter.TryWriteBytes(entry[12..], bounds.Height);
-            BitConverter.TryWriteBytes(entry[16..], position);
-            BitConverter.TryWriteBytes(entry[24..], image.Payload.Length);
-            BitConverter.TryWriteBytes(entry[28..], (int)image.Protocol);
+            BitConverter.TryWriteBytes(entry[8..], bounds.Column);
+            BitConverter.TryWriteBytes(entry[12..], bounds.Width);
+            BitConverter.TryWriteBytes(entry[16..], bounds.Height);
+            BitConverter.TryWriteBytes(entry[20..], position);
+            BitConverter.TryWriteBytes(entry[28..], image.Payload.Length);
+            BitConverter.TryWriteBytes(entry[32..], (int)image.Protocol);
             _images.Position = (long)_imageCount * ImageEntrySize;
             _images.Write(entry);
             _imageCount++;
@@ -51,8 +51,8 @@ internal sealed partial class PagerSpool {
         lock (_gate) {
             Span<byte> entry = stackalloc byte[ImageEntrySize];
             ReadImageEntry(index, entry);
-            return new(BitConverter.ToInt32(entry[4..]), LineAt(BitConverter.ToInt32(entry)),
-                BitConverter.ToInt32(entry[8..]), BitConverter.ToInt32(entry[12..]));
+            return new(BitConverter.ToInt32(entry[8..]), LineAt(BitConverter.ToInt64(entry)),
+                BitConverter.ToInt32(entry[12..]), BitConverter.ToInt32(entry[16..]));
         }
     }
 
@@ -62,12 +62,12 @@ internal sealed partial class PagerSpool {
             ReadImageEntry(index, entry);
             if (_cachedImageIndex == index && _cachedImage is not null)
                 return _cachedImage;
-            int length = BitConverter.ToInt32(entry[24..]);
+            int length = BitConverter.ToInt32(entry[28..]);
             char[] payload = new char[length];
-            _data.Position = BitConverter.ToInt64(entry[16..]);
+            _data.Position = BitConverter.ToInt64(entry[20..]);
             _data.ReadExactly(MemoryMarshal.AsBytes(payload.AsSpan()));
-            var image = new TerminalImage(BitConverter.ToInt32(entry[8..]), BitConverter.ToInt32(entry[12..]), payload,
-                (TerminalImageProtocol)BitConverter.ToInt32(entry[28..]));
+            var image = new TerminalImage(BitConverter.ToInt32(entry[12..]), BitConverter.ToInt32(entry[16..]), payload,
+                (TerminalImageProtocol)BitConverter.ToInt32(entry[32..]));
             _cachedImage = length <= CacheBudget / sizeof(char) ? image : null;
             _cachedImageIndex = _cachedImage is null ? -1 : index;
             return image;

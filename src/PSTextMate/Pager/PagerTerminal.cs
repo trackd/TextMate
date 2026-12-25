@@ -14,30 +14,42 @@ internal interface IPagerTerminal {
 }
 
 internal sealed class PagerTerminal(TerminalGraphics graphics = default, bool captureControlC = true,
-    Func<bool>? retainedImages = null) : IPagerTerminal {
+    Func<bool>? retainedImages = null, string? pendingInput = null) : IPagerTerminal {
+    private readonly VtKeyboardDecoder? _replay = pendingInput is null ? null : new();
+    private int _replayed;
     public TerminalGraphics Graphics => graphics;
     public bool SupportsImages => graphics.CanDraw || retainedImages?.Invoke() == true;
     internal static bool CanDraw(IPagerTerminal terminal) => terminal is PagerTerminal owned
         ? owned.SupportsImages : terminal.Graphics.CanDraw;
     private bool _controlC;
     private bool _begun;
+    private bool _kittyKeyboard;
     private bool _cursorVisible = true;
     private ConsoleModeLease? _modes;
+    private PagerKeyboard? _keyboard;
     private Stream? _output;
     private Encoding? _encoding;
     public int Width => Console.WindowWidth;
     public int Height => Console.WindowHeight;
 
+    internal static bool CanPage() => !Console.IsOutputRedirected &&
+        (!Console.IsInputRedirected || PagerKeyboard.IsAvailable());
+
     public void Begin() {
-        _controlC = Console.TreatControlCAsInput;
         if (OperatingSystem.IsWindows())
             _cursorVisible = Console.CursorVisible;
-        _modes = ConsoleModeLease.Enter();
+        _keyboard = PagerKeyboard.Open(captureControlC);
+        if (_keyboard is null) {
+            _controlC = Console.TreatControlCAsInput;
+            _modes = ConsoleModeLease.Enter();
+        }
         _begun = true;
         _encoding = Console.OutputEncoding;
         _output = Console.OpenStandardOutput();
-        Console.TreatControlCAsInput = captureControlC;
-        VT.EnterPager(Console.Out);
+        if (_keyboard is null)
+            Console.TreatControlCAsInput = captureControlC;
+        _kittyKeyboard = _keyboard?.UsesVt == true && TerminalCapabilities.Current.KittyKeyboardSupport != CapabilitySupport.Unsupported;
+        VT.EnterPager(Console.Out, _kittyKeyboard);
         Flush();
     }
 
@@ -45,30 +57,44 @@ internal sealed class PagerTerminal(TerminalGraphics graphics = default, bool ca
         if (!_begun)
             return;
         try {
-            VT.LeavePager(Console.Out, _cursorVisible);
+            VT.LeavePager(Console.Out, _cursorVisible, _kittyKeyboard);
             Flush();
         }
         finally {
             try {
-                Console.TreatControlCAsInput = _controlC;
+                if (_keyboard is null)
+                    Console.TreatControlCAsInput = _controlC;
+                else
+                    _keyboard.Dispose();
             }
             finally {
-                _modes?.Dispose();
-                _modes = null;
-                _output?.Dispose();
-                _output = null;
-                _begun = false;
+                _keyboard = null;
+                try {
+                    _modes?.Dispose();
+                }
+                finally {
+                    _modes = null;
+                    _output?.Dispose();
+                    _output = null;
+                    _begun = false;
+                }
             }
         }
     }
 
     public bool TryReadKey(out ConsoleKeyInfo key) {
+        if (_replay is not null && _replay.TryRead(ReadPending, out key))
+            return true;
+        if (_keyboard is not null)
+            return _keyboard.TryReadKey(out key);
         key = default;
         if (!Console.KeyAvailable)
             return false;
         key = Console.ReadKey(true);
         return true;
     }
+
+    private char? ReadPending() => _replayed < pendingInput!.Length ? pendingInput[_replayed++] : null;
 
     public void Write(ReadOnlySpan<char> text) {
         if (_output is null || _encoding is null) {

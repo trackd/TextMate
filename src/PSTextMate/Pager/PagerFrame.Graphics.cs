@@ -65,7 +65,7 @@ internal sealed partial class PagerFrame {
                     placement = new(id, bounds, Virtual: true);
                     _kitty.Add(index, placement);
                 }
-                TextStyle defaults = SyntaxHighlighter.GetDefaultStyle(state.Document.Theme, state.Document.Catalog);
+                TextStyle defaults = state.Document.DefaultStyle;
                 for (int row = first; row < last; row++) {
                     _frame.MoveTo(bounds.Column + 1, row + state.SearchRows + 1);
                     KittyPlaceholder.WriteRow(_frame, placement.Id, row - top, Math.Min(bounds.Width, state.Width - bounds.Column), defaults.Background);

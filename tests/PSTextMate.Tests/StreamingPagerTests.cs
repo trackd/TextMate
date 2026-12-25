@@ -5,6 +5,73 @@ using Xunit;
 namespace PSTextMate.Tests;
 
 public sealed class StreamingPagerTests {
+    [Fact]
+    public void Preview_PreservesOpenStyleAcrossPromotionToStreaming() {
+        using var spool = new PagerSpool();
+        spool.Append("\u001b[31m\u001b]8;;https://example.com\u001b\\before");
+        var terminal = new ControlledTerminal();
+        using var session = new StreamingPager(CancellationToken.None, terminal, history: spool);
+        session.Append("after");
+        TextStyle style = Assert.Single(spool.ReadLine(1).Document.Ranges.ToArray()).Style;
+        Assert.Equal(TextColor.FromPalette(1), style.ForegroundColor);
+        Assert.Equal("https://example.com", style.Hyperlink);
+        terminal.Keys.Enqueue(new ConsoleKeyInfo('q', ConsoleKey.Q, false, false, false));
+        session.Complete();
+    }
+
+    [Fact]
+    public void Preview_RetainsInlineImagesForTheLivePager() {
+        using var spool = new PagerSpool();
+        string payload = VT.SixelStart + "\"1;1;6;8#1;2;100;0;0!6~" + VT.StringTerminator;
+        spool.Append(payload);
+        Assert.Equal(1, spool.ImageCount);
+        Assert.Equal(payload, spool.ReadImage(0).Payload.ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Options_SelectFirstArrivingMatchUnlessTheUserHasNavigated(bool navigated) {
+        using var spool = new PagerSpool();
+        var state = new PagerState(spool, new PagingOptions { Search = "needle" });
+        state.Resize(40, 4);
+        spool.Append("one\ntwo\nthree\nfour\nfive", TextStyle.Plain);
+        state.RefreshSource();
+        if (navigated)
+            state.Handle(new ConsoleKeyInfo('j', ConsoleKey.J, false, false, false));
+        spool.Append("NEEDLE\nnext\nlast", TextStyle.Plain);
+        state.RefreshSource();
+        Assert.Equal(navigated ? 1 : 5, state.Top);
+        Assert.Equal(navigated ? -1 : 0, state.SelectedHit);
+        spool.Append("another needle", TextStyle.Plain);
+        state.RefreshSource();
+        Assert.Equal(2, state.Hits.Count);
+        Assert.Equal(navigated ? 1 : 5, state.Top);
+    }
+
+    [Fact]
+    public void Options_FollowKeepsTheLatestRowsAndSearchHighlightsIncomingMatches() {
+        using var spool = new PagerSpool();
+        var options = new PagingOptions { Follow = true, Search = "error", PinHeader = true, Wrap = false };
+        var state = new PagerState(spool, options);
+        state.Resize(12, 4);
+        spool.Append("header\nerror\nlong row of text\nthree\nfour", TextStyle.Plain);
+        state.RefreshSource();
+        Assert.Equal(5, state.LineCount);
+        Assert.Equal(3, state.Top);
+        Assert.Equal(1, state.HeaderRows);
+        Assert.Single(state.Hits);
+        spool.Append("new ERROR", TextStyle.Plain);
+        state.RefreshSource();
+        Assert.Equal(4, state.Top);
+        Assert.Equal(2, state.Hits.Count);
+        state.Handle(new ConsoleKeyInfo('k', ConsoleKey.K, false, false, false));
+        spool.Append("last", TextStyle.Plain);
+        state.RefreshSource();
+        Assert.False(state.Follow);
+        Assert.Equal(3, state.Top);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -366,6 +433,18 @@ public sealed class StreamingPagerTests {
     }
 
     [Fact]
+    public void Session_ControlCInterruptsBothCompletionAndSubsequentInput() {
+        var terminal = new ControlledTerminal();
+        using var session = new StreamingPager(CancellationToken.None, terminal);
+        session.Append("first");
+        terminal.Keys.Enqueue(new ConsoleKeyInfo('c', ConsoleKey.C, false, false, true));
+        Assert.Throws<OperationCanceledException>(() => session.Complete());
+        Assert.False(session.Quit);
+        Assert.Equal(1, terminal.Ends);
+        Assert.Throws<OperationCanceledException>(() => session.Append("late"));
+    }
+
+    [Fact]
     public void Session_DisplaysInputBeforeCompletionAndRestoresTerminalOnQuit() {
         var terminal = new ControlledTerminal();
         using var session = new StreamingPager(CancellationToken.None, terminal);
@@ -375,6 +454,7 @@ public sealed class StreamingPagerTests {
         Assert.True(SpinWait.SpinUntil(() => terminal.Contains("stream beta"), TimeSpan.FromSeconds(5)));
         terminal.Keys.Enqueue(new ConsoleKeyInfo('q', ConsoleKey.Q, false, false, false));
         session.Complete();
+        Assert.True(session.Quit);
         Assert.Equal(1, terminal.Ends);
     }
 

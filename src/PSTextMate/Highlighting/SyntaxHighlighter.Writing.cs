@@ -30,7 +30,7 @@ public static partial class SyntaxHighlighter {
         HighlightingSnapshot catalog = HighlightingExtensions.Snapshot;
         ResolvedTheme resolved = GetResolvedTheme(theme, catalog);
         TextStyle defaults = new(resolved.Colors[resolved.Theme.Defaults.ForegroundId],
-            resolved.Colors[resolved.Theme.Defaults.BackgroundId], TextDecoration.None);
+            -1, TextDecoration.None);
         int total = lineNumbers ? CountSourceLines(source) : 1;
         bool plain = language.Equals("plaintext", StringComparison.OrdinalIgnoreCase) || language.Equals("text", StringComparison.OrdinalIgnoreCase);
         TokenizerSlot? slot = null;

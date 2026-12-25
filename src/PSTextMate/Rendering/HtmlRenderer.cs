@@ -25,7 +25,8 @@ public static class HtmlRenderer {
         TextStyle defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
         writer.Write("<pre class=\"textmate\" style=\"white-space:pre;tab-size:4;font-family:monospace;font-variant-ligatures:none;font-variant-emoji:unicode;");
         Color(writer, "color:#", defaults.Foreground);
-        Color(writer, "background-color:#", defaults.Background);
+        if (document.LayoutOptions.Background)
+            Color(writer, "background-color:#", defaults.Background);
         // A first literal newline immediately after <pre> is discarded by HTML parsers.
         writer.Write("\"><span></span>");
         ReadOnlySpan<StyledRange> ranges = document.Ranges.Span;

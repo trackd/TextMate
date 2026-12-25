@@ -22,14 +22,22 @@ public sealed class HighlightedDocument {
     internal HighlightingSnapshot Catalog { get; }
     internal HighlightedDocument? LayoutSource { get; private set; }
     internal RendererOptions LayoutOptions { get; private set; }
+    internal TextStyle DefaultStyle {
+        get {
+            TextStyle defaults = SyntaxHighlighter.GetDefaultStyle(Theme, Catalog);
+            return LayoutOptions.Background ? defaults : defaults with { Background = -1 };
+        }
+    }
     internal bool IsPresented { get; }
     internal TextContent? Content { get; private set; }
-    // Presented line -> source line number; 0 marks a wrapped continuation. Null maps lines one-to-one.
+    // A negative entry marks a heading, 0 marks a wrapped continuation. Null maps lines one-to-one.
     private readonly int[]? _lineNumbers;
     private readonly int _lineNumberTotal;
 
+    internal bool IsHeading(int row) => _lineNumbers is not null && _lineNumbers[row] < 0;
+
     /// <summary>The source line number shown in the gutter of a presented line, or 0 for a wrapped continuation row.</summary>
-    public int GetLineNumber(int line) => _lineNumbers is null ? line + 1 : _lineNumbers[line];
+    public int GetLineNumber(int line) => _lineNumbers is null ? line + 1 : Math.Abs(_lineNumbers[line]);
 
     /// <summary>The largest line number shown in the gutter, which sizes it.</summary>
     public int LineNumberTotal => _lineNumbers is null ? Math.Max(1, LineCount) : _lineNumberTotal;
@@ -37,7 +45,7 @@ public sealed class HighlightedDocument {
     internal HighlightedDocument(string source, string language, string theme, bool lineNumbers, StyledRange[] ranges, HighlightedLine[] lines, long limitExceededCount, string? text = null, HighlightingSnapshot? catalog = null, PlacedImage[]? images = null, int[]? sourceLineNumbers = null) {
         if (sourceLineNumbers is not null && sourceLineNumbers.Length == lines.Length) {
             _lineNumbers = sourceLineNumbers;
-            _lineNumberTotal = Math.Max(1, sourceLineNumbers.Max());
+            _lineNumberTotal = Math.Max(1, sourceLineNumbers.Max(static number => Math.Abs(number)));
         }
         Catalog = catalog ?? HighlightingExtensions.Snapshot;
         Source = source;

@@ -1,7 +1,7 @@
 ---
 external help file: PSTextMate.dll-Help.xml
 Module Name: TextMate
-online version: https://github.com/trackd/TextMate/blob/main/docs/en-us
+online version: https://x64.se/TextMate/cmdlets/format-csharp/
 schema: 2.0.0
 ---
 
@@ -17,7 +17,7 @@ Use for previewing or formatting C# snippets and files.
 ### (All)
 
 ```
-Format-CSharp [-InputObject] <psobject> [-Theme <string>] [-LineNumbers] [<CommonParameters>]
+Format-CSharp [-InputObject] <psobject> [-Theme <string>] [-LineNumbers] [-Background] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -58,6 +58,27 @@ Get-ChildItem *.cs | Format-CSharp -Theme SolarizedDark
 ```
 
 ## PARAMETERS
+
+### -Background
+
+Applies the theme background to text and line numbers. By default, text without an explicit background inherits its surroundings. Explicit background highlights are preserved.
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
 
 ### -Page
 
