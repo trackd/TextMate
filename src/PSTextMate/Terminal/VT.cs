@@ -11,6 +11,8 @@ public static partial class VT {
     public const string ShowCursor = "\u001b[?25h";
     public const string EnterAlternateScreen = "\u001b[?1049h";
     public const string LeaveAlternateScreen = "\u001b[?1049l";
+    internal const string PushKittyKeyboard = "\u001b[>1u";
+    internal const string PopKittyKeyboard = "\u001b[<u";
     public const string BeginSynchronizedOutput = "\u001b[?2026h";
     public const string EndSynchronizedOutput = "\u001b[?2026l";
     public const string EnableAlternateScroll = "\u001b[?1007h";
@@ -100,21 +102,25 @@ public static partial class VT {
         return text.AsMemory(start, end + StringTerminator.Length - start);
     }
 
-    internal static void EnterPager(TextWriter writer) {
+    internal static void EnterPager(TextWriter writer, bool kittyKeyboard = false) {
         writer.Write(SavePagerModes);
         writer.Write(DisableMouseReporting);
         writer.Write(EnterAlternateScreen);
+        if (kittyKeyboard)
+            writer.Write(PushKittyKeyboard);
         writer.Write(EnableAlternateScroll);
         writer.Write(HideCursor);
         writer.Write(Reset);
         writer.Write(ClearScreen);
     }
 
-    internal static void LeavePager(TextWriter writer, bool cursorVisible) {
+    internal static void LeavePager(TextWriter writer, bool cursorVisible, bool kittyKeyboard = false) {
         writer.Write(EndSynchronizedOutput);
         writer.Write(CloseHyperlink);
         writer.Write(Reset);
         writer.Write(cursorVisible ? ShowCursor : HideCursor);
+        if (kittyKeyboard)
+            writer.Write(PopKittyKeyboard);
         writer.Write(LeaveAlternateScreen);
         writer.Write(DisableAlternateScroll);
         writer.Write(RestorePagerModes);

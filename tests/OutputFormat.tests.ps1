@@ -5,6 +5,16 @@ BeforeAll {
 }
 
 Describe 'Output format presentation parity' -Tag 'Adapter','BothRenderers' {
+    It 'Applies the theme background only when requested by each format cmdlet' {
+        foreach ($commandName in @('Format-TextMate', 'Format-PowerShell', 'Format-CSharp', 'Format-Markdown')) {
+            $defaultOutput = 'hello' | & $commandName
+            $themedOutput = 'hello' | & $commandName -Background
+            $defaultOutput.ToAnsi() | Should -Not -Match '48;2;30;30;30'
+            $themedOutput.ToAnsi() | Should -Match '48;2;30;30;30'
+            $themedOutput.ToHtml() | Should -Match 'background-color:#1e1e1e'
+        }
+    }
+
     It 'Returns destination types and retains a document only for Native' {
         $document = 'Write-Output 42' | Format-PowerShell -OutputFormat Native
         $document | Should -BeOfType ([PSTextMate.Documents.HighlightedDocument])

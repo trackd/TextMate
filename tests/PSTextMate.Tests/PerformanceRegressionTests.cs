@@ -136,7 +136,7 @@ public sealed class PerformanceRegressionTests {
         public TerminalImage ReadImage(int index) => spool.ReadImage(index);
         public void SetWidth(int width) => spool.SetWidth(width);
         public PagerLine ReadLine(int index) => spool.ReadLine(index);
-        public int LineAt(int offset) {
+        public int LineAt(long offset) {
             Lookups++;
             return spool.LineAt(offset);
         }

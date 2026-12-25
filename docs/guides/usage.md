@@ -54,6 +54,9 @@ Use a formatter's `-Page` switch, or pipe highlighted documents, ordinary object
 ```powershell
 Format-TextMate ./script.ps1 -Page
 Get-Process | Out-Page
+Get-Content ./application.log -Tail 100 -Wait | Out-Page -PagingOptions @{ Follow = $true; Search = 'ERROR' }
+git diff | Out-Page -PagingOptions @{ Search = 'TODO' }
+Get-Process | Out-Page -PagingOptions @{ QuitIfOneScreen = $true }
 Get-ChildItem -Recurse | Out-String -Stream | Out-Page
 ConvertTo-Sixel ./photo.png | Out-Page
 ```
@@ -61,6 +64,14 @@ ConvertTo-Sixel ./photo.png | Out-Page
 Press `?` for help, `/` to search, `n`/`N` to move between matches, `F` to follow arriving output and `q` to quit. The full key list is in [Out-Page](../en-us/Out-Page.md).
 
 Pipeline output arrives while the producer continues running. Quitting stops the producer at its next pipeline write; Ctrl+C requests normal PowerShell cancellation. Other console writers, including progress and error output, can draw over a running pager.
+
+You can pipe input into a child PowerShell process and still use the keyboard to navigate. This also works with the format cmdlets' `-Page` switch when the child has an attached terminal.
+
+```powershell
+Get-ChildItem -Recurse | pwsh -NoProfile -Command 'Import-Module TextMate; $input | page'
+```
+
+The pager supports the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) for shortcuts such as Ctrl+F and Escape. It restores the previous keyboard mode when you quit. With piped stdin, TextMate reads terminal replies through `CONIN$` on Windows or `/dev/tty` on Linux and macOS. Windows Terminal supports the protocol starting with [stable version 1.25](https://github.com/microsoft/terminal/releases/tag/v1.25.2733.0).
 
 Captured output retains colors, links and supported inline images. The pager is a viewer, not a terminal emulator: arbitrary cursor commands and terminal queries are discarded. Images scroll as whole units and remain hidden while partially outside the viewport. Redirected output is written as plain text without opening the pager.
 

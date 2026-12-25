@@ -1,19 +1,19 @@
 namespace PSTextMate.Pager;
 
-internal readonly record struct PagerHit(int Line, int Start, int Length);
+internal readonly record struct PagerHit(int Line, long Start, int Length);
 
 /// <summary>Terminal-independent pager navigation, bounded editing and indexed literal search.</summary>
-internal sealed partial class PagerState(ITextRenderable view) {
+internal sealed partial class PagerState(ITextRenderable view, PagingOptions? options = null) {
     private readonly IPagerSource? _source;
     private int _sourceVersion = -1;
     private int _indexedLines;
     internal bool HitsTruncated { get; private set; }
-    internal PagerState(IPagerSource source) : this(new TextMateView(SyntaxHighlighter.PlainText(string.Empty))) {
+    internal PagerState(IPagerSource source, PagingOptions? options = null) : this(new TextMateView(SyntaxHighlighter.PlainText(string.Empty)), options) {
         _source = source;
     }
     internal int LineCount => _source?.LineCount ?? Document.LineCount;
     internal bool IsStreaming => _source is not null && !_source.IsComplete;
-    internal bool Follow { get; private set; }
+    internal bool Follow { get; private set; } = options?.Follow == true;
     internal bool KeepImagesWhole { get; set; }
     internal bool KittyUnicodePlaceholders { get; set; }
     internal bool PlainText { get; init; }
@@ -29,13 +29,14 @@ internal sealed partial class PagerState(ITextRenderable view) {
         _sourceVersion = _source.Version;
         LineNumberDigits = LineNumberGutter.Digits(Math.Max(1, LineCount));
         IndexSearch(_indexedLines);
-        if (Follow)
-            Top = LineCount;
+        ApplyInitialPosition();
         ClampTop();
         Version++;
     }
     private readonly List<PagerHit> _hits = [];
-    private readonly char[] _input = new char[256];
+    internal const int MaxQueryLength = 256;
+    private readonly char[] _input = new char[MaxQueryLength];
+    private bool _selectFirstMatch = !string.IsNullOrEmpty(options?.Search) && options?.Follow != true;
     private int _inputLength;
     private int _width;
 
@@ -52,24 +53,24 @@ internal sealed partial class PagerState(ITextRenderable view) {
     internal bool ExitRequested { get; private set; }
     internal bool Editing { get; private set; }
     internal bool Help { get; private set; }
-    internal string Query { get; private set; } = string.Empty;
+    internal string Query { get; private set; } = options?.Search ?? string.Empty;
     internal int SelectedHit { get; private set; } = -1;
     internal IReadOnlyList<PagerHit> Hits => _hits;
     internal ReadOnlySpan<char> Input => _input.AsSpan(0, _inputLength);
     internal int InputCursor { get; private set; }
 
-    internal void Resize(int width, int height) {
+    internal void Resize(int width, int height, bool reflow = false) {
         width = Math.Max(1, width);
         height = Math.Max(1, height);
-        if (width == _width && height == Height)
+        if (!reflow && width == _width && height == Height)
             return;
         if (_source is not null) {
-            int anchor = LineCount == 0 ? 0 : ReadLine(Math.Min(Top, LineCount - 1)).Offset + ReadLine(Math.Min(Top, LineCount - 1)).Line.Start;
-            bool changedWidth = _width != width;
+            long anchor = Position(Top);
+            bool changedWidth = reflow || _width != width;
             _width = width;
             Height = height;
             Document ??= SyntaxHighlighter.PlainText(string.Empty);
-            _source.SetWidth(Math.Max(1, Width));
+            _source.SetWidth(LayoutWidth);
             if (changedWidth) {
                 _indexedLines = 0;
                 _sourceVersion = -1;
@@ -82,14 +83,19 @@ internal sealed partial class PagerState(ITextRenderable view) {
         }
         HighlightedDocument? previous = Document;
         int oldStart = previous is null ? 0 : previous.Lines.Span[Top].Start;
-        bool widthChanged = _width != width;
+        bool widthChanged = reflow || _width != width;
         _width = width;
         Height = height;
         if (widthChanged || previous is null || view is TextMateView) {
             Document = view is TextMateView textView
-                ? textView.Layout(Math.Max(1, Width), Math.Max(1, Height - FooterRows - (Height >= 7 ? 3 : 0)))
-                : view.Layout(Math.Max(1, Width));
-            if (previous is not null && !ReferenceEquals(previous, Document)) {
+                ? textView.Layout(LayoutWidth, Math.Max(1, Height - FooterRows - (Height >= 7 ? 3 : 0)))
+                : view.Layout(LayoutWidth);
+            if (previous is null) {
+                if (Query.Length != 0)
+                    IndexSearch();
+                ApplyInitialPosition();
+            }
+            else if (!ReferenceEquals(previous, Document)) {
                 HighlightedLine oldLine = previous.Lines.Span[Top];
                 int length = TerminalCells.Fit(previous.Text.AsSpan(oldLine.Start, oldLine.Length), 12);
                 ReadOnlySpan<char> anchor = previous.Text.AsSpan(oldLine.Start, length);
@@ -114,7 +120,16 @@ internal sealed partial class PagerState(ITextRenderable view) {
         Version++;
     }
 
-    internal int LineAt(int offset) {
+    private void ApplyInitialPosition() {
+        if (Follow)
+            Top = LineCount;
+        else if (_selectFirstMatch && _hits.Count != 0) {
+            _selectFirstMatch = false;
+            SelectMatch(0);
+        }
+    }
+
+    internal int LineAt(long offset) {
         if (_source is not null)
             return _source.LineAt(offset);
         ReadOnlySpan<HighlightedLine> lines = Document.Lines.Span;
@@ -131,6 +146,7 @@ internal sealed partial class PagerState(ITextRenderable view) {
     }
 
     internal void Handle(ConsoleKeyInfo key) {
+        _selectFirstMatch = false;
         bool control = (key.Modifiers & ConsoleModifiers.Control) != 0;
         if (control && key.Key == ConsoleKey.C) {
             ExitRequested = true;
@@ -147,9 +163,14 @@ internal sealed partial class PagerState(ITextRenderable view) {
                 ExitRequested = true;
             return;
         }
-        if (key.KeyChar == '/' || (control && key.Key == ConsoleKey.F)) {
+        if (key.KeyChar == '/' || (control && key.Key is ConsoleKey.F or ConsoleKey.B)) {
             Follow = false;
             Editing = true;
+            _savedBackward = _backward;
+            _savedRegex = _useRegex;
+            _savedSmartCase = _smartCase;
+            _backward = control && key.Key == ConsoleKey.B;
+            _historyIndex = _history.Count;
             _inputLength = Math.Min(Query.Length, _input.Length);
             Query.AsSpan(0, _inputLength).CopyTo(_input);
             InputCursor = _inputLength;
@@ -161,6 +182,8 @@ internal sealed partial class PagerState(ITextRenderable view) {
             Version++;
             return;
         }
+        if (Navigate(key))
+            return;
         int top = Top;
         bool endNavigation = false;
         if (key.KeyChar == 'F' && _source is not null) {
@@ -171,7 +194,7 @@ internal sealed partial class PagerState(ITextRenderable view) {
             return;
         }
         Follow = false;
-        int page = Math.Max(1, ContentRows);
+        int page = BodyRows;
         if (control && key.Key == ConsoleKey.D) {
             Top += Math.Max(1, page / 2);
         }
@@ -207,7 +230,7 @@ internal sealed partial class PagerState(ITextRenderable view) {
                     endNavigation = true;
                     break;
                 case ConsoleKey.N:
-                    MoveMatch((key.Modifiers & ConsoleModifiers.Shift) != 0);
+                    MoveMatch(_backward ^ ((key.Modifiers & ConsoleModifiers.Shift) != 0));
                     return;
                 case ConsoleKey.C:
                     SetQuery(string.Empty);
@@ -218,23 +241,24 @@ internal sealed partial class PagerState(ITextRenderable view) {
             }
         }
         ClampTop(endNavigation);
-        if (Top != top)
+        if (Top != top) {
+            if (key.Key is ConsoleKey.Home or ConsoleKey.End or ConsoleKey.G)
+                _previous = Position(top);
             Version++;
+        }
     }
 
     internal void SetQuery(string query) {
         if (query.Length > _input.Length)
             query = query[.._input.Length];
-        if (!Query.Equals(query, StringComparison.Ordinal)) {
-            Query = query;
-            IndexSearch();
-        }
+        Query = query;
+        ResetSearch();
         SelectedHit = -1;
-        MoveMatch(false);
+        MoveMatch(_backward);
         Version++;
     }
 
-    internal int FirstHit(int offset) {
+    internal int FirstHit(long offset) {
         int low = 0;
         int high = _hits.Count;
         while (low < high) {
@@ -252,25 +276,73 @@ internal sealed partial class PagerState(ITextRenderable view) {
             Version++;
             return;
         }
-        if (SelectedHit >= 0) {
+        if (previous && SelectedHit == 0 && _windowStart > 0) {
+            long start = _windowStart;
+            FirstWindow();
+            while (HitsTruncated && _hits[^1].Start + 1 < start)
+                NextWindow();
+            SelectedHit = _hits.Count - 1;
+        }
+        else if (previous && SelectedHit == 0 && HitsTruncated) {
+            while (HitsTruncated)
+                NextWindow();
+            SelectedHit = _hits.Count - 1;
+        }
+        else if (!previous && SelectedHit == _hits.Count - 1 && (HitsTruncated || _windowStart > 0)) {
+            if (HitsTruncated)
+                NextWindow();
+            else
+                FirstWindow();
+            SelectedHit = 0;
+        }
+        else if (SelectedHit >= 0) {
             SelectedHit = (SelectedHit + (previous ? _hits.Count - 1 : 1)) % _hits.Count;
         }
         else {
-            int first = FirstHit(ReadLine(Top).Line.Start + ReadLine(Top).Offset);
+            long position = Position(Top);
+            while (HitsTruncated && _hits[^1].Start < position)
+                NextWindow();
+            int first = FirstHit(position);
+            if (previous && first == 0) {
+                while (HitsTruncated)
+                    NextWindow();
+                first = 0;
+            }
+            if (!previous && first == _hits.Count && _windowStart > 0) {
+                FirstWindow();
+                first = 0;
+            }
             SelectedHit = previous ? (first + _hits.Count - 1) % _hits.Count : first % _hits.Count;
         }
-        Top = _hits[SelectedHit].Line;
+        SelectMatch(SelectedHit);
+    }
+
+    private void SelectMatch(int index) {
+        SelectedHit = index;
+        PagerHit hit = _hits[index];
+        _previous = Position(Top);
+        Top = hit.Line;
+        if (_unwrapped) {
+            PagerLine row = ReadLine(hit.Line);
+            int length = (int)(hit.Start - row.Offset - row.Line.Start);
+            ReadOnlySpan<char> text = row.Document.Text.AsSpan(row.Line.Start, row.Line.Length);
+            int column = TerminalCells.Measure(text[..length]);
+            int available = Width - (row.LineNumberTotal > 0 ? LineNumberGutter.Width(row.LineNumberTotal) : 0);
+            if (column < HorizontalOffset || column >= HorizontalOffset + available)
+                HorizontalOffset = Math.Max(0, column - available / 3);
+        }
         ClampTop();
         SearchVersion++;
         Version++;
     }
 
     private void ClampTop(bool endNavigation = false) {
-        int maximum = Math.Max(0, LineCount - Math.Max(1, ContentRows));
+        int last = Math.Max(0, LineCount - 1);
+        int minimum = Math.Min(HeaderRows, last);
+        int maximum = Math.Max(minimum, LineCount - BodyRows);
         bool down = endNavigation || Top >= _lastTop;
         bool images = KeepImagesWhole && ImageCount > 0;
-        int last = Math.Max(0, LineCount - 1);
-        Top = Math.Clamp(Top, 0, !endNavigation && images && _lastTop > maximum && Top > maximum ? last : maximum);
+        Top = Math.Clamp(Top, minimum, !endNavigation && images && _lastTop > maximum && Top > maximum ? last : maximum);
         if (KeepImagesWhole) {
             for (int pass = 0; pass < ImageCount; pass++) {
                 int before = Top;
@@ -290,17 +362,41 @@ internal sealed partial class PagerState(ITextRenderable view) {
     }
 
     private void Edit(ConsoleKeyInfo key) {
+        if (Saving && key.Key is ConsoleKey.Enter or ConsoleKey.Escape) {
+            Editing = Saving = false;
+            if (key.Key == ConsoleKey.Enter)
+                SaveSelection();
+            Version++;
+            return;
+        }
         if (key.Key == ConsoleKey.Enter) {
             Editing = false;
-            SetQuery(new string(Input));
+            string query = new(Input);
+            if (query.Length > 0 && (_history.Count == 0 || _history[^1] != query)) {
+                if (_history.Count == 32)
+                    _history.RemoveAt(0);
+                _history.Add(query);
+            }
+            SetQuery(query);
             return;
         }
         if (key.Key == ConsoleKey.Escape) {
             Editing = false;
+            _backward = _savedBackward;
+            _useRegex = _savedRegex;
+            _smartCase = _savedSmartCase;
             Version++;
             return;
         }
         switch (key.Key) {
+            case ConsoleKey.UpArrow or ConsoleKey.DownArrow:
+                if (Saving)
+                    break;
+                _historyIndex = Math.Clamp(_historyIndex + (key.Key == ConsoleKey.UpArrow ? -1 : 1), 0, _history.Count);
+                string entry = _historyIndex == _history.Count ? Query : _history[_historyIndex];
+                entry.AsSpan().CopyTo(_input);
+                InputCursor = _inputLength = entry.Length;
+                break;
             case ConsoleKey.Home:
                 InputCursor = 0;
                 break;
@@ -326,7 +422,13 @@ internal sealed partial class PagerState(ITextRenderable view) {
                     Remove(InputCursor, TerminalCells.NextClusterLength(Input[InputCursor..]));
                 break;
             default:
-                if ((key.Modifiers & ConsoleModifiers.Control) != 0 && key.Key == ConsoleKey.U) {
+                if (!Saving && (key.Modifiers & ConsoleModifiers.Control) != 0 && key.Key == ConsoleKey.R) {
+                    _useRegex = !_useRegex;
+                }
+                else if (!Saving && (key.Modifiers & ConsoleModifiers.Control) != 0 && key.Key == ConsoleKey.S) {
+                    _smartCase = !_smartCase;
+                }
+                else if ((key.Modifiers & ConsoleModifiers.Control) != 0 && key.Key == ConsoleKey.U) {
                     InputCursor = _inputLength = 0;
                 }
                 else if (!char.IsControl(key.KeyChar) && _inputLength < _input.Length) {

@@ -1,7 +1,7 @@
 ---
 external help file: PSTextMate.dll-Help.xml
 Module Name: TextMate
-online version: https://github.com/trackd/TextMate/blob/main/docs/en-us
+online version: https://x64.se/TextMate/cmdlets/format-textmate/
 schema: 2.0.0
 ---
 
@@ -17,7 +17,7 @@ Displays syntax-highlighted text using TextMate grammars. Accepts strings or fil
 
 ```
 Format-TextMate [-InputObject] <psobject> [-Language <string>] [-Alternate] [-Theme <string>]
- [-LineNumbers] [<CommonParameters>]
+ [-LineNumbers] [-Background] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -59,6 +59,27 @@ Get-Content README.md -Raw | Format-TextMate -Theme SolarizedDark
 ```
 
 ## PARAMETERS
+
+### -Background
+
+Applies the selected theme's background to text and line numbers. When omitted, text without an explicit background inherits the surrounding terminal or container background. Explicit background highlights are preserved.
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
 
 ### -Page
 

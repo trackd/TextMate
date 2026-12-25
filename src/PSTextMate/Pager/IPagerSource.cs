@@ -1,7 +1,7 @@
 namespace PSTextMate.Pager;
 
-internal readonly record struct PagerLine(HighlightedDocument Document, HighlightedLine Line, int Offset,
-    int LineNumber = 0, int LineNumberTotal = 0);
+internal readonly record struct PagerLine(HighlightedDocument Document, HighlightedLine Line, long Offset,
+    int LineNumber = 0, int LineNumberTotal = 0, TextStyle? DefaultStyle = null);
 
 internal interface IPagerSource {
     int LineCount { get; }
@@ -12,5 +12,5 @@ internal interface IPagerSource {
     TerminalImage ReadImage(int index);
     void SetWidth(int width);
     PagerLine ReadLine(int index);
-    int LineAt(int offset);
+    int LineAt(long offset);
 }

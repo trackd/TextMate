@@ -27,6 +27,30 @@ public sealed class TerminalCapabilitiesTests : IDisposable {
     }
 
     [Fact]
+    public void Probe_QueriesKeyboardBeforeDa1AndKeepsZeroFlagsSeparateFromGraphics() {
+        var terminal = new ScriptedTerminal("\u001b[?0u\u001b[?62;4c");
+        TerminalCapabilities.Probe(terminal, (80, 20));
+        Assert.EndsWith("\u001b[?u\u001b[c", terminal.Written.ToString());
+        var capabilities = TerminalCapabilities.Current;
+        Assert.Equal(CapabilitySupport.Supported, capabilities.KittyKeyboardSupport);
+        Assert.Equal(0, capabilities.KittyKeyboardFlags);
+        Assert.False(capabilities.Kitty);
+        Assert.True(capabilities.Sixel);
+    }
+
+    [Theory]
+    [InlineData("\u001b[?5u\u001b[?62c", 5, CapabilitySupport.Supported)]
+    [InlineData("\u001b[?62c", null, CapabilitySupport.Unsupported)]
+    [InlineData("\u001b[?1;2u\u001b[?62c", null, CapabilitySupport.Unsupported)]
+    [InlineData("\u001b[?1u", null, CapabilitySupport.Unknown)]
+    [InlineData("", null, CapabilitySupport.Unknown)]
+    public void Probe_OnlyTreatsMissingKeyboardReplyAsUnsupportedAfterDa1(string reply, int? flags, CapabilitySupport expected) {
+        TerminalCapabilities.Probe(new ScriptedTerminal(reply), (80, 20));
+        Assert.Equal(flags, TerminalCapabilities.Current.KittyKeyboardFlags);
+        Assert.Equal(expected, TerminalCapabilities.Current.KittyKeyboardSupport);
+    }
+
+    [Fact]
     public void Probe_DerivesCellsFromWindowPixelsAndTreatsAMissingKittyReplyAsUnsupported() {
         TerminalQuery.Result result = TerminalQuery.Parse("\u001b[4;400;800t\u001b[8;20;80t\u001b[?62;22c");
         Assert.Equal((false, false, 10, 20), (result.Kitty, result.Sixel, result.CellWidth, result.CellHeight));
@@ -38,6 +62,15 @@ public sealed class TerminalCapabilitiesTests : IDisposable {
     public void Probe_KeepsEarlierEvidenceWhenTheTerminalDoesNotAnswer() {
         TerminalCapabilities.Probe(new ScriptedTerminal(string.Empty), (80, 20));
         Assert.False(TerminalCapabilities.Current.Probed);
+    }
+
+    [Fact]
+    public void Probe_PreservesKeysAndAcceptsAKeyboardReplyAfterConPtyAnswersDa1() {
+        var terminal = new ScriptedTerminal("\u001b[?62;4c\u001b[6~q\u001b[?0u") { MayReplyAfterDa1 = true };
+        TerminalCapabilities.Probe(terminal, (80, 20));
+        Assert.Equal(0, TerminalCapabilities.Current.KittyKeyboardFlags);
+        Assert.Equal("\u001b[6~q", terminal.SavedInput.ToString());
+        Assert.True(TerminalCapabilities.Current.Sixel);
     }
 
     [Fact]
@@ -102,10 +135,18 @@ public sealed class TerminalCapabilitiesTests : IDisposable {
         internal readonly System.Text.StringBuilder Written = new();
         internal bool EnteredQueryMode;
         internal bool KeyPending;
+        public bool MayReplyAfterDa1 { get; init; }
+        internal readonly System.Text.StringBuilder SavedInput = new();
+        public bool SaveInput(string text) {
+            if (!MayReplyAfterDa1)
+                return false;
+            SavedInput.Append(text);
+            return true;
+        }
         public bool IsRedirected => false;
         public bool KeyAvailable => KeyPending || (_written && _read < replies.Length);
         public long ElapsedMilliseconds { get; private set; }
-        public char Read() => replies[_read++];
+        public char? Read() => replies[_read++];
         public void Write(string text) {
             Written.Append(text);
             _written = true;

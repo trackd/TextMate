@@ -15,14 +15,15 @@ internal sealed class StreamingPager : IDisposable {
     private TerminalImageParser.CellMetrics CellMetrics() => _cells ??= TerminalImageParser.CellMetrics.Current(
         Math.Max(1, Console.WindowWidth), Math.Max(1, Console.WindowHeight));
 
-    internal StreamingPager(CancellationToken cancellationToken, IPagerTerminal? terminal = null) {
+    internal StreamingPager(CancellationToken cancellationToken, IPagerTerminal? terminal = null, string? pendingInput = null,
+        PagerSpool? history = null, PagingOptions? options = null) {
         _stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _spool = new PagerSpool(_stop.Token);
+        _spool = history ?? new PagerSpool(_stop.Token);
         // Retained payloads already passed the image provider's capability check. Do not query input here.
-        terminal ??= new PagerTerminal(captureControlC: false, retainedImages: () => _spool.ImageCount > 0);
+        terminal ??= new PagerTerminal(captureControlC: false, retainedImages: () => _spool.ImageCount > 0, pendingInput: pendingInput);
         _worker = Task.Factory.StartNew(() => {
             try {
-                TerminalPager.Run(new PagerState(_spool), terminal, _stop.Token);
+                TerminalPager.Run(new PagerState(_spool, options), terminal, _stop.Token);
             }
             catch (Exception exception) {
                 Volatile.Write(ref _failure, System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception));

@@ -4,7 +4,7 @@ namespace PSTextMate.Commands;
 /// <summary>
 /// Cmdlet for rendering Markdown input using TextMate syntax highlighting.
 /// </summary>
-[Cmdlet(VerbsCommon.Format, "Markdown")]
+[Cmdlet(VerbsCommon.Format, "Markdown", HelpUri = "https://x64.se/TextMate/cmdlets/format-markdown/")]
 [Alias("fmd")]
 [OutputType(typeof(HighlightedDocument), typeof(string))]
 [OutputType("PSTextMate.Spectre.TextMateRenderable", "PSTextMate.XenoAtom.TextMateVisual")]

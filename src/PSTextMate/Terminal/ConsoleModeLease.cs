@@ -28,7 +28,7 @@ internal sealed class ConsoleModeLease : IDisposable {
     /// </summary>
     internal static ConsoleModeLease? EnterQuery() => OperatingSystem.IsWindows() ? new(new WindowsConsoleModeApi(), query: true) : null;
 
-    internal ConsoleModeLease(IConsoleModeApi api, bool query = false) {
+    internal ConsoleModeLease(IConsoleModeApi api, bool query = false, bool processControlC = false, bool vtInput = false) {
         _api = api;
         _input = api.Handle(-10);
         _output = api.Handle(-11);
@@ -39,6 +39,10 @@ internal sealed class ConsoleModeLease : IDisposable {
             // Console.ReadKey consumes console key records, not Sixel's raw VT byte stream.
             // Disable processing/line/echo/quick-edit and VT translation; preserve all other flags.
             uint readKeyMode = query ? (_inputMode | 0x0200u) & ~0x0006u : (_inputMode | 0x0080u) & ~0x0247u;
+            if (vtInput)
+                readKeyMode |= 0x0200u;
+            if (processControlC)
+                readKeyMode |= 0x0001u;
             _restoreInput = true;
             if (!api.Set(_input, readKeyMode))
                 throw Failure("acquire pager input mode");
@@ -76,8 +80,8 @@ internal sealed class ConsoleModeLease : IDisposable {
 }
 
 // GetStdHandle returns borrowed handles. This class never closes them.
-internal sealed partial class WindowsConsoleModeApi : IConsoleModeApi {
-    public nint Handle(int kind) => GetStdHandle(kind);
+internal sealed partial class WindowsConsoleModeApi(nint input = 0) : IConsoleModeApi {
+    public nint Handle(int kind) => kind == -10 && input != 0 ? input : GetStdHandle(kind);
     public bool Get(nint handle, out uint mode) => GetConsoleMode(handle, out mode) != 0;
     public bool Set(nint handle, uint mode) => SetConsoleMode(handle, mode) != 0;
     public int Error => Marshal.GetLastPInvokeError();

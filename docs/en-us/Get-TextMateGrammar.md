@@ -1,7 +1,7 @@
 ---
 external help file: PSTextMate.dll-Help.xml
 Module Name: TextMate
-online version: https://github.com/trackd/TextMate/blob/main/docs/en-us
+online version: https://x64.se/TextMate/cmdlets/get-textmategrammar/
 schema: 2.0.0
 ---
 

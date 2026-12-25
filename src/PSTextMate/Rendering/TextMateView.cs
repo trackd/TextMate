@@ -8,6 +8,7 @@ public sealed class TextMateView : ITextRenderable {
     private HighlightedDocument? _layout;
     private int _width;
     private int _height;
+    internal bool CanUnwrap => _source.Content is null && (_source.Language != "markdown" || _options.Alternate);
 
     public TextMateView(HighlightedDocument document, RendererOptions options = default) {
         ArgumentNullException.ThrowIfNull(document);

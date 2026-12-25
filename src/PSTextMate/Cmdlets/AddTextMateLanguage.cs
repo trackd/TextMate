@@ -4,7 +4,7 @@ using Tint.Loading;
 namespace PSTextMate.Commands;
 
 /// <summary>Registers a local TextMate grammar without adding assets to the module.</summary>
-[Cmdlet(VerbsCommon.Add, "TextMateLanguage", SupportsShouldProcess = true)]
+[Cmdlet(VerbsCommon.Add, "TextMateLanguage", SupportsShouldProcess = true, HelpUri = "https://x64.se/TextMate/cmdlets/add-textmatelanguage/")]
 [OutputType(typeof(Language))]
 public sealed class AddTextMateLanguageCmdlet : PSCmdlet {
     [Parameter(Mandatory = true, Position = 0, ValueFromPipelineByPropertyName = true)]

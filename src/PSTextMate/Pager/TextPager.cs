@@ -7,15 +7,17 @@ public static class TextPager {
     public static void Show(HighlightedDocument document, RendererOptions options = default, CancellationToken cancellationToken = default) =>
         Show(document, options, plainText: false, cancellationToken);
 
-    internal static void Show(HighlightedDocument document, RendererOptions options, bool plainText, CancellationToken cancellationToken) {
+    internal static void Show(HighlightedDocument document, RendererOptions options, bool plainText, CancellationToken cancellationToken,
+        string? pendingInput = null, PagingOptions? pagingOptions = null) {
         ArgumentNullException.ThrowIfNull(document);
-        if (Console.IsInputRedirected || Console.IsOutputRedirected) {
+        if (!PagerTerminal.CanPage()) {
             DocumentPresentation.Prepare(document, options).WriteTo(Console.Out, ansi: false);
             return;
         }
         bool plain = plainText;
         TerminalGraphics graphics = plain || document.Images.IsEmpty && document.Language != "markdown"
             ? default : DocumentPresentation.GetTerminalGraphics();
-        TerminalPager.Run(new PagerState(new TextMateView(document, options)) { PlainText = plain }, new PagerTerminal(graphics), cancellationToken);
+        var state = new PagerState(new TextMateView(document, options), pagingOptions) { PlainText = plain };
+        TerminalPager.Run(state, new PagerTerminal(graphics, pendingInput: pendingInput), cancellationToken);
     }
 }

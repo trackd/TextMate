@@ -18,6 +18,10 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
 
     /// <summary>True when the cell size came from the terminal rather than the 10x20 default.</summary>
     public bool CellSizeMeasured { get; init; }
+    /// <summary>Kitty keyboard flags at probe time. Zero is a valid reply with all enhancements off.</summary>
+    public int? KittyKeyboardFlags { get; init; }
+    public CapabilitySupport KittyKeyboardSupport => KittyKeyboardFlags.HasValue ? CapabilitySupport.Supported
+        : Probed ? CapabilitySupport.Unsupported : CapabilitySupport.Unknown;
     public KittyFeatures SupportedKittyFeatures { get; init; }
     public KittyFeatures KnownKittyFeatures { get; init; }
     public CapabilitySupport GetKittySupport(KittyFeatures feature) =>
@@ -49,25 +53,40 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
 
     /// <summary>
     /// Probes once per session, and again after the window was resized, when the command owns console input:
-    /// the console host, not inside the prompt, PSReadLine or tab completion, with no redirection and no pending keys.
+    /// the console host, outside the prompt, PSReadLine and completion. A pager can use the attached keyboard
+    /// when standard input is a pipe. Other commands must leave redirected input alone.
     /// </summary>
-    internal static void Prepare(PSCmdlet cmdlet) {
-        if (Console.IsInputRedirected || Console.IsOutputRedirected)
-            return;
+    internal static string? Prepare(PSCmdlet cmdlet, bool paging = false) {
+        if (Console.IsOutputRedirected || Console.IsInputRedirected && !paging)
+            return null;
         (int Columns, int Rows) window;
         try {
             window = (Console.WindowWidth, Console.WindowHeight);
         }
         catch (IOException) {
-            return;
+            return null;
         }
         lock (Gate) {
             if (_overridden || (_attempted && (_probed is null || window == _probedWindow)))
-                return;
+                return null;
         }
         if (!CanProbe(cmdlet))
-            return;
-        Probe(new ConsoleQueryTransport(), window);
+            return null;
+        if (!Console.IsInputRedirected) {
+            Probe(new ConsoleQueryTransport(), window);
+            return null;
+        }
+        if (!PagerKeyboard.IsAvailable())
+            return null;
+        try {
+            using PagerKeyboard keyboard = PagerKeyboard.OpenQuery();
+            var transport = new ConsoleQueryTransport(keyboard);
+            Probe(transport, window);
+            return transport.PendingInput;
+        }
+        catch (IOException) {
+            return null;
+        }
     }
 
     internal static void Probe(ITerminalQueryTransport transport, (int Columns, int Rows) window) {
@@ -148,6 +167,7 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
             CellWidth = measured ? result.CellWidth : 10,
             CellHeight = measured ? result.CellHeight : 20,
             Probed = true,
+            KittyKeyboardFlags = result.KeyboardFlags,
             CellSizeMeasured = measured,
             SupportedKittyFeatures = kitty.Supported,
             KnownKittyFeatures = kitty.Known

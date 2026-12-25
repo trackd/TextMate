@@ -6,6 +6,9 @@ namespace PSTextMate.Commands;
 public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
     private readonly List<string> _inputBuffer = [];
     private bool _pageWarningWritten;
+    private string? _pendingInput;
+    private bool _remotePage;
+    private bool _quit;
 
     [Parameter(Mandatory = true, ValueFromPipeline = true, ValueFromPipelineByPropertyName = true, Position = 0)]
     [AllowEmptyString]
@@ -32,6 +35,10 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
     [Parameter]
     public SwitchParameter Page { get; set; }
 
+    /// <summary>Apply the theme background to otherwise transparent text.</summary>
+    [Parameter]
+    public SwitchParameter Background { get; set; }
+
     /// <summary>Common presentation width for every output backend.</summary>
     [Parameter]
     [ValidateRange(8, 32767)]
@@ -47,10 +54,14 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
     protected string? SourceBaseDirectory { get; private set; }
 
     // The first eligible command probes the terminal once; rendering only reads the cached capabilities.
-    protected override void BeginProcessing() => TerminalCapabilities.Prepare(this);
+    protected override void BeginProcessing() {
+        _remotePage = Page.IsPresent && RemotePager.IsRemote(this);
+        if (!_remotePage)
+            _pendingInput = TerminalCapabilities.Prepare(this, Page.IsPresent);
+    }
 
     protected override void ProcessRecord() {
-        if (Input?.BaseObject is not { } value)
+        if (_quit || Input?.BaseObject is not { } value)
             return;
         try {
             if (value is FileInfo file) {
@@ -81,11 +92,13 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
         catch (Exception exception) when (exception is not PipelineStoppedException) {
             WriteError(new ErrorRecord(exception, GetType().Name, ErrorCategory.InvalidOperation, InputObject));
         }
+        if (_quit && PipelineControl.CreateStopUpstream(this) is { } stop)
+            throw stop;
     }
 
     protected override void EndProcessing() {
         try {
-            if (_inputBuffer.Count == 0)
+            if (_quit || _inputBuffer.Count == 0)
                 return;
             string source = _inputBuffer.Count == 1 ? _inputBuffer[0] : string.Join('\n', _inputBuffer);
             (string token, bool extension) = ResolveTokenForStringInput();
@@ -119,7 +132,7 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
         if (document.LimitExceededCount != 0)
             WriteWarning($"Highlighting reached the regex work limit {document.LimitExceededCount} times; some styles may be incomplete.");
         // Text and native outputs are laid out again at the width available when they are displayed.
-        var options = new RendererOptions(UseAlternate, SourceBaseDirectory, ResolveWidth(), ConstrainWidth: Width > 0);
+        var options = new RendererOptions(UseAlternate, SourceBaseDirectory, ResolveWidth(), ConstrainWidth: Width > 0) { Background = Background.IsPresent };
         // HTML is not a terminal: without -Width, code keeps its source lines; Markdown still needs a layout width.
         if (OutputFormat == OutputFormat.Html && Width <= 0 && document.Language != "markdown")
             options = options with { Width = int.MaxValue / 2 };
@@ -129,7 +142,15 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
                 _pageWarningWritten = true;
                 WriteWarning($"-Page shows the document in the built-in pager; -OutputFormat {OutputFormat} is ignored.");
             }
-            TextPager.Show(document, options, OutputFormat == OutputFormat.PlainText, PipelineStopToken);
+            if (_remotePage) {
+                using var pager = new RemotePager(Host.UI, PipelineStopToken, OutputFormat == OutputFormat.PlainText);
+                pager.Append(document, options);
+                pager.Complete();
+                _quit = pager.Quit;
+                return;
+            }
+            TextPager.Show(document, options, OutputFormat == OutputFormat.PlainText, PipelineStopToken, _pendingInput);
+            _pendingInput = null;
         }
         else {
             WriteObject(OutputRenderer.Render(document, OutputFormat, options));

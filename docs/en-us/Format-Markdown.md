@@ -1,7 +1,7 @@
 ---
 external help file: PSTextMate.dll-Help.xml
 Module Name: TextMate
-online version: https://github.com/trackd/TextMate/blob/main/docs/en-us
+online version: https://x64.se/TextMate/cmdlets/format-markdown/
 schema: 2.0.0
 ---
 
@@ -16,7 +16,7 @@ Renders Markdown input using TextMate grammars or the module's alternate rendere
 ### (All)
 
 ```
-Format-Markdown [-InputObject] <PSObject> [-Alternate] [-Theme <string>] [-LineNumbers]
+Format-Markdown [-InputObject] <PSObject> [-Alternate] [-Theme <string>] [-LineNumbers] [-Background]
  [<CommonParameters>]
 ```
 
@@ -59,6 +59,27 @@ Get-ChildItem docs\guide.md | Format-Markdown -Theme SolarizedLight -LineNumbers
 ```
 
 ## PARAMETERS
+
+### -Background
+
+Applies the theme background to text and line numbers. By default, text without an explicit background inherits its surroundings. Explicit background highlights are preserved.
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
 
 ### -Page
 
