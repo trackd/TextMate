@@ -5,13 +5,27 @@ BeforeAll {
 }
 
 Describe 'Output format presentation parity' -Tag 'Adapter','BothRenderers' {
-    It 'Applies the theme background only when requested by each format cmdlet' {
-        foreach ($commandName in @('Format-TextMate', 'Format-PowerShell', 'Format-CSharp', 'Format-Markdown')) {
-            $defaultOutput = 'hello' | & $commandName
-            $themedOutput = 'hello' | & $commandName -Background
-            $defaultOutput.ToAnsi() | Should -Not -Match '48;2;30;30;30'
-            $themedOutput.ToAnsi() | Should -Match '48;2;30;30;30'
-            $themedOutput.ToHtml() | Should -Match 'background-color:#1e1e1e'
+    It 'Applies the theme background only when requested at <Depth> color depth' -TestCases @(
+        @{ Depth = 'Standard'; Expected = 'palette:0' }
+        @{ Depth = 'EightBit'; Expected = 'palette:234' }
+        @{ Depth = 'TrueColor'; Expected = '#1E1E1E' }
+    ) {
+        param($Depth, $Expected)
+        $previousDepth = [PSTextMate.Terminal.VT]::ColorDepth
+        try {
+            [PSTextMate.Terminal.VT]::ColorDepth = $Depth
+            foreach ($commandName in @('Format-TextMate', 'Format-PowerShell', 'Format-CSharp', 'Format-Markdown')) {
+                $defaultOutput = 'hello' | & $commandName
+                $themedOutput = 'hello' | & $commandName -Background
+                $defaultStyle = [PSTextMate.Terminal.VT]::Parse($defaultOutput.ToAnsi()).Ranges.ToArray()[0].Style
+                $themedStyle = [PSTextMate.Terminal.VT]::Parse($themedOutput.ToAnsi()).Ranges.ToArray()[0].Style
+                $defaultStyle.BackgroundColor.IsDefault | Should -BeTrue -Because $commandName
+                $themedStyle.BackgroundColor.ToString() | Should -BeExactly $Expected -Because $commandName
+                $themedOutput.ToHtml() | Should -Match 'background-color:#1e1e1e'
+            }
+        }
+        finally {
+            [PSTextMate.Terminal.VT]::ColorDepth = $previousDepth
         }
     }
 
