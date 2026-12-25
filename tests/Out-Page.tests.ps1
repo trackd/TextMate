@@ -78,6 +78,17 @@ Describe 'Out-Page' {
         $output | Should -Match '(?s)\?1049h.*line 1.*line 90.*\[1/1\].*\?1049l.*PAGER-FINISHED'
     }
 
+    It 'Keeps a color opened in the preview on later streamed rows' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -QuitOnText '[1/1]' -Command @'
+            & {
+                "`e[31mfirst"
+                2..12 | ForEach-Object { "line $_" }
+                'after promotion'
+            } | Out-Page -PagingOptions @{ QuitIfOneScreen = $true; Search = 'promotion' }
+'@
+        $output | Should -Match '(?s)\?1049h.*\[31m.*after .*promotion.*\?1049l.*PAGER-FINISHED'
+    }
+
     It 'Finds a late match with a pinned header before the producer finishes' -Skip:(-not $IsWindows) {
         $output = Invoke-IsolatedPager -QuitOnText '[1/1]' -Command @'
             & {

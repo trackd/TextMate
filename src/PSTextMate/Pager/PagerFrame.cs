@@ -31,6 +31,7 @@ internal sealed partial class PagerFrame : IDisposable {
     private bool _invalidate;
     private HighlightedDocument? _document;
     private int _searchVersion = -1;
+    private int _layoutVersion;
     private int _width;
     private int _horizontalOffset;
     private string _query = string.Empty;
@@ -53,7 +54,8 @@ internal sealed partial class PagerFrame : IDisposable {
             _invalidate = true;
         if (_previous.Length != state.Height)
             ResizeBuffers(state.Height);
-        if (!ReferenceEquals(_document, state.Document) || _query != state.Query || _width != state.Width || _horizontalOffset != state.HorizontalOffset) {
+        if (!ReferenceEquals(_document, state.Document) || _layoutVersion != state.LayoutVersion ||
+            _query != state.Query || _width != state.Width || _horizontalOffset != state.HorizontalOffset) {
             if (_width != state.Width) {
                 _panelTop = PanelFrame.Border(state.Width);
                 _panelBottom = PanelFrame.Border(state.Width, bottom: true);
@@ -66,6 +68,7 @@ internal sealed partial class PagerFrame : IDisposable {
             foreach (CachedRow slot in _cache)
                 slot.Line = -1;
             _document = state.Document;
+            _layoutVersion = state.LayoutVersion;
             _width = state.Width;
             _horizontalOffset = state.HorizontalOffset;
         }

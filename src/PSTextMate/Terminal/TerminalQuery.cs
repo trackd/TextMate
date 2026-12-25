@@ -103,6 +103,8 @@ internal static class TerminalQuery {
                 if (deviceAttributes && (keyboardReply || !transport.MayReplyAfterDa1))
                     return result.ToString();
             }
+            if (sequence.Length == 1 && sequence[0] == '\u001b')
+                transport.SaveInput("\u001b");
             if (deviceAttributes)
                 return result.ToString();
         }

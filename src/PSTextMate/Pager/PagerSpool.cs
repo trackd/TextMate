@@ -19,7 +19,7 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
     private readonly FileStream _logical;
     private readonly FileStream _index;
     internal (string Data, string Logical, string Index) HistoryPaths => (_data.Name, _logical.Name, _index.Name);
-    private readonly record struct StoredLine(HighlightedDocument Document, int LineNumber, int LineNumberTotal, TextStyle DefaultStyle);
+    private readonly record struct StoredLine(HighlightedDocument Document, int LineNumber, int LineNumberTotal, TextStyle DefaultStyle, bool IsHeading);
     private readonly Dictionary<long, StoredLine> _cache = new(64);
     private readonly Queue<long> _order = new(64);
     private readonly CancellationToken _cancellation;
@@ -100,11 +100,31 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
                 }
                 AppendLine(document.Text.AsSpan(line.Start, line.Length),
                     document.Ranges.Span.Slice(line.FirstRange, line.RangeCount), line.Start, imageRow,
-                    document.GetLineNumber(row), document.LineNumberTotal, document.ShowLineNumbers, defaults);
+                    document.GetLineNumber(row), document.LineNumberTotal, document.ShowLineNumbers, defaults, document.IsHeading(row));
                 row++;
             }
             Publish();
         }
+    }
+
+    // The preview and the live pager share this history, including open SGR and OSC 8 spans.
+    private TextStyle _style = TextStyle.Plain;
+    private TerminalImageParser.CellMetrics? _cells;
+
+    // Read cached capabilities or OS cell size without querying the terminal from the producer.
+    private TerminalImageParser.CellMetrics CellMetrics() => _cells ??= Console.IsOutputRedirected
+        ? TerminalImageParser.CellMetrics.Current()
+        : TerminalImageParser.CellMetrics.Current(Math.Max(1, Console.WindowWidth), Math.Max(1, Console.WindowHeight));
+
+    internal void Append(string text) {
+        if (!TerminalText.HasControls(text) && !text.AsSpan().Contains('\t')) {
+            Append(text, _style);
+            return;
+        }
+        using var parser = new VTParser(_style, CellMetrics);
+        parser.Append(text);
+        Append(parser.Build(text));
+        _style = parser.CurrentStyle;
     }
 
     internal void Append(string text, TextStyle style) {
@@ -127,7 +147,7 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
     }
 
     private void AppendLine(ReadOnlySpan<char> text, ReadOnlySpan<StyledRange> ranges, int sourceStart, bool imageRow = false,
-        int lineNumber = 1, int lineNumberTotal = 0, bool showLineNumbers = false, TextStyle? defaultStyle = null) {
+        int lineNumber = 1, int lineNumberTotal = 0, bool showLineNumbers = false, TextStyle? defaultStyle = null, bool isHeading = false) {
         _cancellation.ThrowIfCancellationRequested();
         long position = _data.Length;
         _data.Position = position;
@@ -136,6 +156,7 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
         _writer.Write(lineNumber);
         _writer.Write(lineNumberTotal);
         _writer.Write(showLineNumbers);
+        _writer.Write(isHeading);
         _writer.Write((defaultStyle ?? TextStyle.Plain).Foreground);
         _writer.Write((defaultStyle ?? TextStyle.Plain).Background);
         _writer.Write(MemoryMarshal.AsBytes(text));
@@ -225,7 +246,7 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
             int start = BitConverter.ToInt32(entry[16..]);
             int length = BitConverter.ToInt32(entry[20..]);
             return new(document, new(start, length, 0, document.Ranges.Length), BitConverter.ToInt64(entry[8..]),
-                start == 0 ? stored.LineNumber : 0, stored.LineNumberTotal, stored.DefaultStyle);
+                start == 0 ? stored.LineNumber : 0, stored.LineNumberTotal, stored.DefaultStyle, start == 0 && stored.IsHeading);
         }
     }
 
@@ -239,6 +260,7 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
         int lineNumber = reader.ReadInt32();
         int lineNumberTotal = reader.ReadInt32();
         bool showLineNumbers = reader.ReadBoolean();
+        bool isHeading = reader.ReadBoolean();
         var defaults = new TextStyle(reader.ReadInt32(), reader.ReadInt32(), TextDecoration.None);
         char[] textBuffer = ArrayPool<char>.Shared.Rent(Math.Max(1, length));
         string text;
@@ -260,7 +282,7 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
             ranges[index] = new(start, count, new(foreground, background, decoration, link.Length == 0 ? null : link));
         }
         var document = new HighlightedDocument(text, "plaintext", string.Empty, false, ranges, [new(0, length, 0, ranges.Length)], 0, text);
-        stored = new(document, lineNumber, showLineNumbers ? lineNumberTotal : 0, defaults);
+        stored = new(document, lineNumber, showLineNumbers ? lineNumberTotal : 0, defaults, isHeading);
         long bytes = CacheSize(document);
         if (bytes > CacheBudget)
             return stored;

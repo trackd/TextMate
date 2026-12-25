@@ -120,13 +120,20 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
     }
 
     private void StartIfFull() {
-        if (_preview is null || _preview.LineCount < Console.WindowHeight - 2)
-            return;
-        var state = new PagerState(_preview, PagingOptions);
-        state.Resize(Console.WindowWidth, Console.WindowHeight);
-        if (state.LineCount <= state.ContentRows)
-            return;
-        _pager = new StreamingPager(PipelineStopToken, pendingInput: _pendingInput, history: _preview, options: PagingOptions);
+        PagerSpool history = _preview!;
+        if (history.ImageCount == 0) {
+            if (history.LineCount < Console.WindowHeight - 2)
+                return;
+            var state = new PagerState(history, PagingOptions);
+            state.Resize(Console.WindowWidth, Console.WindowHeight);
+            if (state.LineCount <= state.ContentRows)
+                return;
+        }
+        StartPager(history);
+    }
+
+    private void StartPager(PagerSpool history) {
+        _pager = new StreamingPager(PipelineStopToken, pendingInput: _pendingInput, history: history, options: PagingOptions);
         _preview = null;
     }
 
@@ -186,10 +193,7 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
             _remote.Append(text);
         }
         else if (!_redirected && SkipShortPage && _pager is null) {
-            using var parser = new VTParser(_style);
-            parser.Append(text);
-            _style = parser.CurrentStyle;
-            Preview().Append(parser.Build(text));
+            Preview().Append(text);
             StartIfFull();
         }
         else if (!_redirected) {
@@ -254,10 +258,8 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
                 state.Resize(Console.WindowWidth, Console.WindowHeight);
                 if (state.LineCount <= state.ContentRows && state.ImageCount == 0 && state.FitsWidth())
                     WritePreview(state);
-                else {
-                    _preview.Complete();
-                    TerminalPager.Run(state, new PagerTerminal(pendingInput: _pendingInput), PipelineStopToken);
-                }
+                else
+                    StartPager(_preview);
             }
             _pager?.Complete();
         }

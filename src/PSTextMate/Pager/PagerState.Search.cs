@@ -48,10 +48,14 @@ internal sealed partial class PagerState {
     private void NextWindow() {
         PagerHit last = _hits[^1];
         _windowStart = last.Start + 1;
-        _windowLine = last.Line;
+        LocateWindow();
+        IndexSearch();
+    }
+
+    private void LocateWindow() {
+        _windowLine = _windowStart == 0 ? 0 : LineAt(_windowStart);
         while (_windowLine > 0 && ReadLine(_windowLine).LineNumber == 0)
             _windowLine--;
-        IndexSearch();
     }
 
     private void IndexSearch(int firstLine = 0) {

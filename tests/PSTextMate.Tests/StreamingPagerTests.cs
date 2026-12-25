@@ -5,6 +5,29 @@ using Xunit;
 namespace PSTextMate.Tests;
 
 public sealed class StreamingPagerTests {
+    [Fact]
+    public void Preview_PreservesOpenStyleAcrossPromotionToStreaming() {
+        using var spool = new PagerSpool();
+        spool.Append("\u001b[31m\u001b]8;;https://example.com\u001b\\before");
+        var terminal = new ControlledTerminal();
+        using var session = new StreamingPager(CancellationToken.None, terminal, history: spool);
+        session.Append("after");
+        TextStyle style = Assert.Single(spool.ReadLine(1).Document.Ranges.ToArray()).Style;
+        Assert.Equal(TextColor.FromPalette(1), style.ForegroundColor);
+        Assert.Equal("https://example.com", style.Hyperlink);
+        terminal.Keys.Enqueue(new ConsoleKeyInfo('q', ConsoleKey.Q, false, false, false));
+        session.Complete();
+    }
+
+    [Fact]
+    public void Preview_RetainsInlineImagesForTheLivePager() {
+        using var spool = new PagerSpool();
+        string payload = VT.SixelStart + "\"1;1;6;8#1;2;100;0;0!6~" + VT.StringTerminator;
+        spool.Append(payload);
+        Assert.Equal(1, spool.ImageCount);
+        Assert.Equal(payload, spool.ReadImage(0).Payload.ToString());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -180,7 +180,7 @@ internal sealed class PresentedTextBuilder : IDisposable {
 
     internal HighlightedDocument Build(HighlightedDocument original) => Build(original, null);
 
-    /// <param name="lineNumbers">Source line number per built line; 0 marks a wrapped continuation.</param>
+    /// <param name="lineNumbers">Source line number per built line; negative marks a heading and 0 marks a continuation.</param>
     internal HighlightedDocument Build(HighlightedDocument original, int[]? lineNumbers) {
         ObjectDisposedException.ThrowIf(_disposed, this);
         string text = _text.ToString();

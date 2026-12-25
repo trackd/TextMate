@@ -82,6 +82,17 @@ public sealed class TerminalCapabilitiesTests : IDisposable {
     }
 
     [Theory]
+    [InlineData("\u001b", "\u001b")]
+    [InlineData("\u001b[?", "")]
+    [InlineData("\u001b[?0", "")]
+    public void Probe_ReplaysOnlyStandaloneEscapeAtTheDeadline(string suffix, string expected) {
+        const string da1 = "\u001b[?62;4c";
+        var terminal = new ScriptedTerminal(da1 + suffix) { MayReplyAfterDa1 = true };
+        Assert.Equal(da1, TerminalQuery.Read(terminal));
+        Assert.Equal(expected, terminal.SavedInput.ToString());
+    }
+
+    [Theory]
     [InlineData("kitty", false, true, false, "KITTY_WINDOW_ID=1")]
     [InlineData("ghostty", false, true, false, "TERM=xterm-ghostty")]
     [InlineData("windowsterminal", true, false, false, "WT_SESSION=abc")]

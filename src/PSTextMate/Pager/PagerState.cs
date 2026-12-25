@@ -22,7 +22,7 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
     internal TerminalImage ReadImage(int index) => _source?.ReadImage(index) ?? Document.Images.Span[index].Image;
     private int _lastTop;
     internal PagerLine ReadLine(int index) => _source?.ReadLine(index) ?? new(Document, Document.Lines.Span[index], 0,
-        Document.GetLineNumber(index), Document.ShowLineNumbers ? Document.LineNumberTotal : 0);
+        Document.GetLineNumber(index), Document.ShowLineNumbers ? Document.LineNumberTotal : 0, IsHeading: Document.IsHeading(index));
     internal void RefreshSource() {
         if (_source is null || _sourceVersion == _source.Version)
             return;
@@ -49,6 +49,7 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
     internal int SearchRows => Editing && Height >= 7 ? 3 : 0;
     internal int ContentRows => Math.Max(0, Height - FooterRows - SearchRows);
     internal int Version { get; private set; }
+    internal int LayoutVersion { get; private set; }
     internal int SearchVersion { get; private set; }
     internal bool ExitRequested { get; private set; }
     internal bool Editing { get; private set; }
@@ -72,8 +73,10 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
             Document ??= SyntaxHighlighter.PlainText(string.Empty);
             _source.SetWidth(LayoutWidth);
             if (changedWidth) {
+                LayoutVersion++;
                 _indexedLines = 0;
                 _sourceVersion = -1;
+                LocateWindow();
             }
             Top = _source.LineAt(anchor);
             RefreshSource();
@@ -96,6 +99,8 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
                 ApplyInitialPosition();
             }
             else if (!ReferenceEquals(previous, Document)) {
+                RemapNavigation(previous);
+                LocateWindow();
                 HighlightedLine oldLine = previous.Lines.Span[Top];
                 int length = TerminalCells.Fit(previous.Text.AsSpan(oldLine.Start, oldLine.Length), 12);
                 ReadOnlySpan<char> anchor = previous.Text.AsSpan(oldLine.Start, length);
@@ -111,7 +116,7 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
                         closest = offset;
                     cursor = offset + Math.Max(1, anchor.Length);
                 }
-                Top = LineAt(closest >= 0 ? closest : target);
+                Top = LineAt(closest >= 0 ? closest : RemapPosition(previous, oldStart));
                 IndexSearch();
             }
         }

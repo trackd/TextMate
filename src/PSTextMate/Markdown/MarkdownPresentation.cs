@@ -46,8 +46,9 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
         private readonly int _width;
         private readonly ParsedDocument _parsed;
         private bool _hasBlock;
-        // Allocate continuation metadata only when Markdown actually wraps.
+        // Allocate line metadata only for wrapped rows and headings.
         private List<int>? _continuations;
+        private List<int>? _headings;
 
         internal Worker(HighlightedDocument original, RendererOptions options, ParsedDocument parsed) {
             _original = original;
@@ -59,13 +60,19 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
         }
 
         internal HighlightedDocument Build() {
-            if (_continuations is null)
+            if (_continuations is null && _headings is null)
                 return _output.Build(_original);
             int[] numbers = new int[_output.LineCount];
             for (int row = 0; row < numbers.Length; row++)
                 numbers[row] = row + 1;
-            foreach (int row in _continuations)
-                numbers[row] = 0;
+            if (_continuations is not null) {
+                foreach (int row in _continuations)
+                    numbers[row] = 0;
+            }
+            if (_headings is not null) {
+                foreach (int row in _headings)
+                    numbers[row] = -numbers[row];
+            }
             return _output.Build(_original, numbers);
         }
 
@@ -87,6 +94,7 @@ public sealed partial class MarkdownPresentation : IMarkdownPresentation {
             indent = Math.Min(indent, Math.Max(0, _width - 4));
             switch (block) {
                 case HeadingBlock heading:
+                    (_headings ??= []).Add(_output.LineCount - 1);
                     WriteWrapped(InlineDocument(heading.Inline, Style((ContentRole)((int)ContentRole.Heading1 + Math.Clamp(heading.Level - 1, 0, 5)), TextDecoration.Bold)), indent);
                     break;
                 case ParagraphBlock paragraph:

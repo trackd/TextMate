@@ -36,6 +36,50 @@ internal sealed partial class PagerState {
         return row.Offset + row.Line.Start;
     }
 
+    // Wrapped rows add presentation-only newlines. Keep the logical line and the
+    // character position within it when the document gets a different layout.
+    private long RemapPosition(HighlightedDocument previous, long offset) {
+        int logicalLine = 0;
+        int column = 0;
+        for (int index = 0; index < previous.LineCount; index++) {
+            HighlightedLine line = previous.Lines.Span[index];
+            if (previous.GetLineNumber(index) != 0) {
+                logicalLine++;
+                column = 0;
+            }
+            if (offset <= line.Start + line.Length) {
+                column += (int)Math.Max(0, offset - line.Start);
+                break;
+            }
+            column += line.Length;
+        }
+        for (int index = 0; index < Document.LineCount; index++) {
+            if (Document.GetLineNumber(index) != 0)
+                logicalLine--;
+            if (logicalLine > 0)
+                continue;
+            HighlightedLine line = Document.Lines.Span[index];
+            bool continues = index + 1 < Document.LineCount && Document.GetLineNumber(index + 1) == 0;
+            if (!continues || column < line.Length)
+                return line.Start + Math.Min(column, line.Length);
+            column -= line.Length;
+        }
+        return Document.Lines.Span[^1].Start;
+    }
+
+    private void RemapNavigation(HighlightedDocument previous) {
+        if (_marks is not null) {
+            foreach (char name in _marks.Keys)
+                _marks[name] = RemapPosition(previous, _marks[name]);
+        }
+        if (_previous is long prior)
+            _previous = RemapPosition(previous, prior);
+        if (_selection is long start)
+            _selection = RemapPosition(previous, start);
+        if (_windowStart != 0)
+            _windowStart = RemapPosition(previous, _windowStart);
+    }
+
     private void Jump(int line) {
         _previous = Position(Top);
         Top = line;
@@ -99,7 +143,7 @@ internal sealed partial class PagerState {
                 if (row.LineNumber == 0)
                     continue;
                 ReadOnlySpan<char> text = row.Document.Text.AsSpan(row.Line.Start, row.Line.Length);
-                if (text.StartsWith("diff --git ") || text.StartsWith("@@ ") || text.StartsWith("# ")
+                if (row.IsHeading || text.StartsWith("diff --git ") || text.StartsWith("@@ ") || text.StartsWith("# ")
                     || (text.StartsWith("##") && text.TrimStart('#').StartsWith(" "))) {
                     Jump(index);
                     break;

@@ -6,6 +6,97 @@ namespace PSTextMate.Tests;
 
 public sealed partial class PagerTests {
     [Fact]
+    public void StreamingWrapToggle_ReplacesRowsCachedAtThePreviousWidth() {
+        using var spool = new PagerSpool();
+        spool.Append("abcdefghij\nnext\nlast");
+        var state = new PagerState(spool);
+        state.Resize(6, 5);
+        var terminal = new FakeTerminal { Width = 6, Height = 5 };
+        using var frame = new PagerFrame();
+        frame.Draw(state, terminal);
+        Assert.Contains("fghij", terminal.Output.ToString());
+        terminal.Output.Clear();
+        state.Handle(Key(ConsoleKey.W, 'w'));
+        frame.Draw(state, terminal);
+        Assert.Contains("next", terminal.Output.ToString());
+        Assert.DoesNotContain("fghij", terminal.Output.ToString());
+    }
+
+    [Fact]
+    public void Reflow_PreservesMarksPreviousJumpAndSelectionAcrossInsertedNewlines() {
+        PagerState state = Create(new string('x', 30) + "\nanchor\nsecond\nthird\nfourth", 7, 2);
+        state.Handle(Key(ConsoleKey.D6, '6'));
+        state.Handle(Key(ConsoleKey.G, 'g'));
+        state.Handle(Key(ConsoleKey.M, 'm'));
+        state.Handle(Key(ConsoleKey.A, 'a'));
+        state.Handle(Key(ConsoleKey.V, 'v'));
+        state.Handle(Key(ConsoleKey.G, 'G', shift: true));
+        state.Resize(50, 2);
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        Assert.Equal("anchor", Text(state));
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        Assert.Equal("fourth", Text(state));
+        string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try {
+            state.Handle(Key(ConsoleKey.S, 's'));
+            foreach (char character in path)
+                state.Handle(Key(ConsoleKey.A, character));
+            state.Handle(Key(ConsoleKey.Enter));
+            string[] expected = ["anchor", "second", "third", "fourth"];
+            Assert.Equal(expected, File.ReadAllLines(path));
+        }
+        finally {
+            File.Delete(path);
+        }
+        state.Handle(Key(ConsoleKey.Oem7, '\''));
+        state.Handle(Key(ConsoleKey.A, 'a'));
+        Assert.Equal("anchor", Text(state));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SectionJumps_UseRenderedMarkdownHeadings(bool streaming) {
+        var view = new TextMateView(SyntaxHighlighter.Highlight("# First\n\nBody\n\n## Second\n\nMore\n\nThird\n=====", "markdown"));
+        using var spool = new PagerSpool();
+        spool.Append(view.Layout(40));
+        var state = streaming ? new PagerState(spool) : new PagerState(view);
+        state.Resize(40, 2);
+        state.Handle(Key(ConsoleKey.Oem6, ']'));
+        Assert.True(state.ReadLine(state.Top).IsHeading);
+        Assert.Equal("Second", Text(state));
+        state.Handle(Key(ConsoleKey.Oem6, ']'));
+        Assert.True(state.ReadLine(state.Top).IsHeading);
+        Assert.Equal("Third", Text(state));
+        state.Handle(Key(ConsoleKey.Oem4, '['));
+        Assert.True(state.ReadLine(state.Top).IsHeading);
+        Assert.Equal("Second", Text(state));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SearchWindow_RemainsNavigableAfterUnwrapping(bool streaming) {
+        string text = new string('x', 100001);
+        using var spool = new PagerSpool();
+        spool.Append(text);
+        var state = streaming ? new PagerState(spool) : new PagerState(new TextMateView(SyntaxHighlighter.PlainText(text)));
+        state.Resize(81, 6);
+        state.SetQuery("x");
+        state.Handle(Key(ConsoleKey.N, 'N', shift: true));
+        Assert.True(state.Hits[state.SelectedHit].Line > 0);
+        state.Handle(Key(ConsoleKey.W, 'w'));
+        Assert.Single(state.Hits);
+        Assert.Equal(100000L, state.Hits[0].Start);
+        state.Handle(Key(ConsoleKey.N, 'n'));
+        Assert.Equal(100000L, state.Hits[state.SelectedHit].Start);
+        state.Handle(Key(ConsoleKey.N, 'n'));
+        Assert.Equal(0L, state.Hits[state.SelectedHit].Start);
+    }
+
+    [Fact]
     public void Options_ApplyBeforeLayoutAndRevealAnOffscreenMatch() {
         var options = new PagingOptions { Wrap = false, PinHeader = true, Search = "NEEDLE" };
         var view = new TextMateView(SyntaxHighlighter.PlainText("header\none\ntwo\n0123456789needle\nlast"));
@@ -383,8 +474,8 @@ public sealed partial class PagerTests {
     }
 
     private static string Text(PagerState state) {
-        HighlightedLine line = state.Document.Lines.Span[state.Top];
-        return state.Document.Text.Substring(line.Start, line.Length);
+        PagerLine row = state.ReadLine(state.Top);
+        return row.Document.Text.Substring(row.Line.Start, row.Line.Length);
     }
 
     [Fact]
