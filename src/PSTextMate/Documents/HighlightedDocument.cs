@@ -22,6 +22,12 @@ public sealed class HighlightedDocument {
     internal HighlightingSnapshot Catalog { get; }
     internal HighlightedDocument? LayoutSource { get; private set; }
     internal RendererOptions LayoutOptions { get; private set; }
+    internal TextStyle DefaultStyle {
+        get {
+            TextStyle defaults = SyntaxHighlighter.GetDefaultStyle(Theme, Catalog);
+            return LayoutOptions.Background ? defaults : defaults with { Background = -1 };
+        }
+    }
     internal bool IsPresented { get; }
     internal TextContent? Content { get; private set; }
     // A negative entry marks a heading, 0 marks a wrapped continuation. Null maps lines one-to-one.

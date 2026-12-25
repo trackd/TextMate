@@ -60,12 +60,12 @@ internal sealed partial class PagerState {
 
     private void IndexSearch(int firstLine = 0) {
         if (firstLine == 0) {
+            HitSetVersion++;
             _hits.Clear();
             SelectedHit = -1;
             HitsTruncated = false;
             firstLine = _windowLine;
         }
-        SearchVersion++;
         int count = LineCount;
         _indexedLines = count;
         if (Query.Length == 0 || HitsTruncated || SearchError is not null)
@@ -81,6 +81,7 @@ internal sealed partial class PagerState {
             }
             catch (RegexMatchTimeoutException) {
                 SearchError = "Regex timed out";
+                HitSetVersion++;
                 _hits.Clear();
                 SelectedHit = -1;
             }

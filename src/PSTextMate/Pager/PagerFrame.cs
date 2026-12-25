@@ -30,11 +30,11 @@ internal sealed partial class PagerFrame : IDisposable {
     private int _next;
     private bool _invalidate;
     private HighlightedDocument? _document;
-    private int _searchVersion = -1;
+    private int _hitSetVersion;
+    private int _selectionVersion;
     private int _layoutVersion;
     private int _width;
     private int _horizontalOffset;
-    private string _query = string.Empty;
     private PagerHit? _selectedHit;
     private long _revision;
     private string _panelTop = string.Empty;
@@ -55,7 +55,7 @@ internal sealed partial class PagerFrame : IDisposable {
         if (_previous.Length != state.Height)
             ResizeBuffers(state.Height);
         if (!ReferenceEquals(_document, state.Document) || _layoutVersion != state.LayoutVersion ||
-            _query != state.Query || _width != state.Width || _horizontalOffset != state.HorizontalOffset) {
+            _hitSetVersion != state.HitSetVersion || _width != state.Width || _horizontalOffset != state.HorizontalOffset) {
             if (_width != state.Width) {
                 _panelTop = PanelFrame.Border(state.Width);
                 _panelBottom = PanelFrame.Border(state.Width, bottom: true);
@@ -72,13 +72,13 @@ internal sealed partial class PagerFrame : IDisposable {
             _width = state.Width;
             _horizontalOffset = state.HorizontalOffset;
         }
-        else if (_searchVersion != state.SearchVersion) {
+        else if (_selectionVersion != state.SelectionVersion) {
             InvalidateHit(state, _selectedHit);
             if (state.SelectedHit >= 0)
                 InvalidateHit(state, state.Hits[state.SelectedHit]);
         }
-        _searchVersion = state.SearchVersion;
-        _query = state.Query;
+        _hitSetVersion = state.HitSetVersion;
+        _selectionVersion = state.SelectionVersion;
         _selectedHit = state.SelectedHit >= 0 ? state.Hits[state.SelectedHit] : null;
         _frame.Clear();
         for (int row = 0; row < state.ContentRows; row++) {
@@ -219,9 +219,7 @@ internal sealed partial class PagerFrame : IDisposable {
         HighlightedDocument document = row.Document;
         HighlightedLine line = row.Line;
         int available = state.Width;
-        TextStyle defaults = row.DefaultStyle ?? (state.Document.LayoutOptions.Background
-            ? SyntaxHighlighter.GetDefaultStyle(state.Document.Theme, state.Document.Catalog)
-            : TextStyle.Plain);
+        TextStyle defaults = row.DefaultStyle ?? document.DefaultStyle;
         if (row.LineNumberTotal > 0) {
             Span<char> gutter = stackalloc char[13];
             int length = LineNumberGutter.Format(gutter, row.LineNumber, row.LineNumberTotal);

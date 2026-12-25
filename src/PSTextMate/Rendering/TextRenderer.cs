@@ -27,9 +27,7 @@ public static partial class TextRenderer {
         int firstLine = Math.Clamp(startLine, 0, lines.Length);
         int lastLine = firstLine + Math.Min(Math.Max(0, count), lines.Length - firstLine);
         bool drawImages = graphics && ansi && !document.Images.IsEmpty;
-        TextStyle defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
-        if (!document.LayoutOptions.Background)
-            defaults = defaults with { Background = -1 };
+        TextStyle defaults = document.DefaultStyle;
         for (int lineIndex = firstLine; lineIndex < lastLine; lineIndex++) {
             HighlightedLine line = lines[lineIndex];
             if (document.ShowLineNumbers) {

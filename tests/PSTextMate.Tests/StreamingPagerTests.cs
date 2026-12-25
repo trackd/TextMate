@@ -433,6 +433,18 @@ public sealed class StreamingPagerTests {
     }
 
     [Fact]
+    public void Session_ControlCInterruptsBothCompletionAndSubsequentInput() {
+        var terminal = new ControlledTerminal();
+        using var session = new StreamingPager(CancellationToken.None, terminal);
+        session.Append("first");
+        terminal.Keys.Enqueue(new ConsoleKeyInfo('c', ConsoleKey.C, false, false, true));
+        Assert.Throws<OperationCanceledException>(() => session.Complete());
+        Assert.False(session.Quit);
+        Assert.Equal(1, terminal.Ends);
+        Assert.Throws<OperationCanceledException>(() => session.Append("late"));
+    }
+
+    [Fact]
     public void Session_DisplaysInputBeforeCompletionAndRestoresTerminalOnQuit() {
         var terminal = new ControlledTerminal();
         using var session = new StreamingPager(CancellationToken.None, terminal);
@@ -442,6 +454,7 @@ public sealed class StreamingPagerTests {
         Assert.True(SpinWait.SpinUntil(() => terminal.Contains("stream beta"), TimeSpan.FromSeconds(5)));
         terminal.Keys.Enqueue(new ConsoleKeyInfo('q', ConsoleKey.Q, false, false, false));
         session.Complete();
+        Assert.True(session.Quit);
         Assert.Equal(1, terminal.Ends);
     }
 

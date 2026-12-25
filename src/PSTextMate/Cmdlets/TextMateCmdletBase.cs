@@ -149,7 +149,8 @@ public abstract class TextMateCmdletBase : PSCmdlet, IDisposable {
                 _quit = pager.Quit;
                 return;
             }
-            TextPager.Show(document, options, OutputFormat == OutputFormat.PlainText, PipelineStopToken, _pendingInput);
+            if (TextPager.Show(document, options, OutputFormat == OutputFormat.PlainText, PipelineStopToken, _pendingInput))
+                throw new PipelineStoppedException();
             _pendingInput = null;
         }
         else {

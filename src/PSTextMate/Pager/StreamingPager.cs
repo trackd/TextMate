@@ -7,6 +7,8 @@ internal sealed class StreamingPager : IDisposable {
     private readonly Task _worker;
     private System.Runtime.ExceptionServices.ExceptionDispatchInfo? _failure;
     private int _disposed;
+    private volatile bool _quit;
+    internal bool Quit => _quit;
 
     internal StreamingPager(CancellationToken cancellationToken, IPagerTerminal? terminal = null, string? pendingInput = null,
         PagerSpool? history = null, PagingOptions? options = null) {
@@ -16,7 +18,11 @@ internal sealed class StreamingPager : IDisposable {
         terminal ??= new PagerTerminal(captureControlC: false, retainedImages: () => _spool.ImageCount > 0, pendingInput: pendingInput);
         _worker = Task.Factory.StartNew(() => {
             try {
-                TerminalPager.Run(new PagerState(_spool, options), terminal, _stop.Token);
+                var state = new PagerState(_spool, options);
+                TerminalPager.Run(state, terminal, _stop.Token);
+                if (state.Interrupted)
+                    throw new OperationCanceledException();
+                _quit = state.ExitRequested;
             }
             catch (Exception exception) {
                 Volatile.Write(ref _failure, System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception));

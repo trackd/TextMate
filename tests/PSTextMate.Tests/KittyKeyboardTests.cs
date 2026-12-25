@@ -48,6 +48,29 @@ public sealed class KittyKeyboardTests {
     }
 
     [Fact]
+    public void ControlShortcuts_DoNotTriggerCharacterBindingsOrInsertText() {
+        var state = new PagerState(new TextMateView(SyntaxHighlighter.PlainText("first\nsecond")));
+        state.Resize(40, 8);
+        var decoder = new VtKeyboardDecoder();
+        void Send(string sequence) {
+            int index = 0;
+            while (decoder.TryRead(() => index < sequence.Length ? sequence[index++] : null, out var key))
+                state.Handle(key);
+        }
+
+        Send("\u001b[115;5u\u001b[112;5u\u001b[119;5u");
+        Assert.False(state.Editing);
+        Assert.False(state.PinnedHeader);
+        Assert.Equal(0, state.HorizontalOffset);
+        Send("\u001b[102;5u\u001b[102;5u");
+        Assert.True(state.Editing);
+        Assert.True(state.Input.IsEmpty);
+        Send("\u001b[27us\u001b[115;5u");
+        Assert.True(state.Saving);
+        Assert.True(state.Input.IsEmpty);
+    }
+
+    [Fact]
     public void KeyboardMode_IsScopedToTheAlternateScreen() {
         using var writer = new StringWriter();
         VT.EnterPager(writer, kittyKeyboard: true);

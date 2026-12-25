@@ -21,7 +21,8 @@ public static class PipedPagerConsole {
         return output;
     }
 
-    public static async Task<string> Run(string executable, string encodedCommand, bool kitty, string quitOnText = "") {
+    public static async Task<string> Run(string executable, string encodedCommand, bool kitty, string quitOnText = "",
+        string keys = "", string nextPrompt = "") {
         using var keyboard = new AnonymousPipeServerStream(PipeDirection.Out);
         using var screen = new AnonymousPipeServerStream(PipeDirection.In);
         Marshal.ThrowExceptionForHR(CreatePseudoConsole(80 | (12 << 16),
@@ -49,6 +50,7 @@ public static class PipedPagerConsole {
             var buffer = new char[4096];
             bool searched = false;
             bool quit = false;
+            int promptStart = 0;
             string pending = "";
             while (true) {
                 int count;
@@ -77,9 +79,12 @@ public static class PipedPagerConsole {
                 }
                 pending = pending.Substring(Math.Max(0, pending.Length - 4));
                 string text = output.ToString();
-                if (!quit && quitOnText.Length != 0 && text.Contains(quitOnText, StringComparison.Ordinal)) {
-                    keyboard.Write(Encoding.ASCII.GetBytes(kitty ? "\u001b[113u" : "q"));
-                    quit = true;
+                if (!quit && quitOnText.Length != 0 && text.IndexOf(quitOnText, promptStart, StringComparison.Ordinal) >= 0) {
+                    keyboard.Write(Encoding.ASCII.GetBytes(keys.Length > 0 ? keys : kitty ? "\u001b[113u" : "q"));
+                    quit = nextPrompt.Length == 0;
+                    quitOnText = nextPrompt;
+                    nextPrompt = keys = "";
+                    promptStart = text.Length;
                 }
                 if (!searched && quitOnText.Length == 0 && text.Contains("Press ? for help") && text.Contains("line 1")) {
                     string search = kitty ? "\u001b[102;5u\u001b[108uine 90\r" : "/line 90\r";

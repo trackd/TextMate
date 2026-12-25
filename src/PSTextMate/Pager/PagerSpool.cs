@@ -85,9 +85,7 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_disposed, this);
             AppendImages(document);
-            TextStyle defaults = document.LayoutOptions.Background
-                ? SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog)
-                : TextStyle.Plain;
+            TextStyle defaults = document.DefaultStyle;
             int row = 0;
             foreach (HighlightedLine line in document.Lines.Span) {
                 bool imageRow = false;

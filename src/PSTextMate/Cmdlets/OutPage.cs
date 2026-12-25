@@ -138,7 +138,7 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
     }
 
     // The pager ended while this command was not being stopped: the user quit before the input finished.
-    private bool ClosedByUser => _pager is not null && !PipelineStopToken.IsCancellationRequested;
+    private bool ClosedByUser => _pager?.Quit == true && !PipelineStopToken.IsCancellationRequested;
 
     private void StopUpstreamCommands() {
         if (PipelineControl.CreateStopUpstream(this) is { } stop)
@@ -224,7 +224,8 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
         int width = _redirected ? _width : Math.Max(1, Console.WindowWidth);
         int height = _redirected ? 0 : Math.Max(1, Console.WindowHeight - 6);
         var view = new TextMateView(document);
-        int layoutWidth = !_redirected && PagingOptions?.Wrap == false && view.CanUnwrap ? int.MaxValue : Math.Max(1, width - 1);
+        // The spool needs logical lines so it can rewrap them when the viewport or wrap mode changes.
+        int layoutWidth = !_redirected && view.CanUnwrap ? int.MaxValue : Math.Max(1, width - 1);
         document = view.Layout(layoutWidth, height);
         if (_redirected)
             WriteRedirected(document);
@@ -248,7 +249,8 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
             if (_closed)
                 return;
             if (_pendingDocument is { } document) {
-                TextPager.Show(document, default, plainText: false, PipelineStopToken, _pendingInput, PagingOptions);
+                if (TextPager.Show(document, default, plainText: false, PipelineStopToken, _pendingInput, PagingOptions))
+                    throw new PipelineStoppedException();
                 _pendingDocument = null;
             }
             FlushFormatter();

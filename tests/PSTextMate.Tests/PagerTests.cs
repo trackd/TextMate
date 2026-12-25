@@ -6,6 +6,24 @@ namespace PSTextMate.Tests;
 
 public sealed partial class PagerTests {
     [Fact]
+    public void ReapplyingQueryWithSmartCase_RepaintsPreviouslyHighlightedRows() {
+        PagerState state = Create("ABC\nabc");
+        state.SetQuery("ABC");
+        var terminal = new FakeTerminal();
+        using var frame = new PagerFrame();
+        frame.Draw(state, terminal);
+        Assert.Contains("48;2;255;165;0", terminal.Output.ToString());
+        terminal.Output.Clear();
+        state.Handle(Key(ConsoleKey.Oem2, '/'));
+        state.Handle(Key(ConsoleKey.S, 's', control: true));
+        state.Handle(Key(ConsoleKey.Enter));
+        frame.Draw(state, terminal);
+        Assert.Single(state.Hits);
+        Assert.Contains("abc", terminal.Output.ToString());
+        Assert.DoesNotContain("48;2;255;165;0", terminal.Output.ToString());
+    }
+
+    [Fact]
     public void StreamingWrapToggle_ReplacesRowsCachedAtThePreviousWidth() {
         using var spool = new PagerSpool();
         spool.Append("abcdefghij\nnext\nlast");
@@ -257,6 +275,7 @@ public sealed partial class PagerTests {
         var terminal = new FakeTerminal { Width = 40, Height = 6 };
         using var frame = new PagerFrame();
         frame.Draw(state, terminal);
+        Assert.Contains("38;2;212;212;212", terminal.Output.ToString());
         Assert.Equal(background, terminal.Output.ToString().Contains("48;2;30;30;30", StringComparison.Ordinal));
     }
 

@@ -50,8 +50,10 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
     internal int ContentRows => Math.Max(0, Height - FooterRows - SearchRows);
     internal int Version { get; private set; }
     internal int LayoutVersion { get; private set; }
-    internal int SearchVersion { get; private set; }
+    internal int HitSetVersion { get; private set; }
+    internal int SelectionVersion { get; private set; }
     internal bool ExitRequested { get; private set; }
+    internal bool Interrupted { get; private set; }
     internal bool Editing { get; private set; }
     internal bool Help { get; private set; }
     internal string Query { get; private set; } = options?.Search ?? string.Empty;
@@ -154,9 +156,12 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
         _selectFirstMatch = false;
         bool control = (key.Modifiers & ConsoleModifiers.Control) != 0;
         if (control && key.Key == ConsoleKey.C) {
+            Interrupted = true;
             ExitRequested = true;
             return;
         }
+        if (control && !Editing && key.Key is not (ConsoleKey.F or ConsoleKey.B or ConsoleKey.D or ConsoleKey.U))
+            return;
         if (Editing) {
             Edit(key);
             return;
@@ -337,7 +342,7 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
                 HorizontalOffset = Math.Max(0, column - available / 3);
         }
         ClampTop();
-        SearchVersion++;
+        SelectionVersion++;
         Version++;
     }
 
@@ -436,7 +441,7 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
                 else if ((key.Modifiers & ConsoleModifiers.Control) != 0 && key.Key == ConsoleKey.U) {
                     InputCursor = _inputLength = 0;
                 }
-                else if (!char.IsControl(key.KeyChar) && _inputLength < _input.Length) {
+                else if ((key.Modifiers & ConsoleModifiers.Control) == 0 && !char.IsControl(key.KeyChar) && _inputLength < _input.Length) {
                     _input.AsSpan(InputCursor, _inputLength - InputCursor).CopyTo(_input.AsSpan(InputCursor + 1));
                     _input[InputCursor++] = key.KeyChar;
                     _inputLength++;

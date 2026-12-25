@@ -30,7 +30,10 @@ Describe 'Out-Page' {
         function Invoke-IsolatedPager {
             param(
                 [string]$Command,
-                [string]$QuitOnText
+                [string]$QuitOnText,
+                [string]$Keys = '',
+                [string]$NextPrompt = '',
+                [switch]$Kitty
             )
 
             if (-not ('PipedPagerConsole' -as [type])) {
@@ -55,8 +58,34 @@ Describe 'Out-Page' {
             }
 "@
             $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($scriptText))
-            [PipedPagerConsole]::Run((Join-Path $PSHOME 'pwsh.exe'), $encodedCommand, $false, $QuitOnText).GetAwaiter().GetResult()
+            [PipedPagerConsole]::Run((Join-Path $PSHOME 'pwsh.exe'), $encodedCommand, $Kitty.IsPresent, $QuitOnText, $Keys, $NextPrompt).GetAwaiter().GetResult()
         }
+    }
+
+    It 'Unwraps long lines from multiple highlighted documents' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -QuitOnText 'SECOND-DOCUMENT' -Keys "w`e[C" -NextPrompt 'TAIL-MARKER' -Command @'
+            $source = @(('x' * 90 + 'TAIL-MARKER'), 'SECOND-DOCUMENT')
+            $source | Format-PowerShell | Out-Page
+'@
+        $output | Should -Match '(?s)SECOND-DOCUMENT.*TAIL-MARKER.*\?1049l.*PAGER-FINISHED'
+    }
+
+    It 'Stops the calling script when Kitty sends Ctrl+C during streaming' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -Kitty -QuitOnText 'INTERRUPT-READY' -Keys "`e[99;5u" -Command @'
+            try {
+                & {
+                    'INTERRUPT-READY'
+                    Start-Sleep -Milliseconds 500
+                    'next'
+                } | Out-Page
+                'PAGER-CONTINUED'
+            }
+            finally {
+                [Console]::WriteLine('PAGER-FINISHED')
+            }
+'@
+        $output | Should -Match '(?s)\[>1u.*INTERRUPT-READY.*\[<u.*PAGER-FINISHED'
+        $output | Should -Not -Match 'PAGER-CONTINUED'
     }
 
     It 'Keeps a short stream on the main screen when requested' -Skip:(-not $IsWindows) {
