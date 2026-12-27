@@ -5,6 +5,7 @@ namespace PSTextMate.Tests;
 public sealed class KittyKeyboardTests {
     [Theory]
     [InlineData("\u001b[27u", ConsoleKey.Escape, ConsoleModifiers.None)]
+    [InlineData("\u001bq", ConsoleKey.Q, ConsoleModifiers.Alt)]
     [InlineData("\u001b[102;5u", ConsoleKey.F, ConsoleModifiers.Control)]
     [InlineData("\u001b[99;5u", ConsoleKey.C, ConsoleModifiers.Control)]
     [InlineData("\u001b[1;5A", ConsoleKey.UpArrow, ConsoleModifiers.Control)]

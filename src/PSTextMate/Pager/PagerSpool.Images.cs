@@ -17,15 +17,22 @@ internal sealed partial class PagerSpool {
             return;
         _images ??= CreateFile();
         Span<byte> entry = stackalloc byte[ImageEntrySize];
+        // History stores one separator per logical line, including for CRLF input.
+        int row = 0;
+        long offset = _offset;
         for (int index = 0; index < document.Images.Length; index++) {
             _cancellation.ThrowIfCancellationRequested();
             TextBounds bounds = document.GetImageBounds(index);
+            while (row < bounds.Row)
+                offset += document.Lines.Span[row++].Length + 1L;
+            while (row > bounds.Row)
+                offset -= document.Lines.Span[--row].Length + 1L;
             TerminalImage image = document.Images.Span[index].Image;
             long position = _data.Length;
             _data.Position = position;
             _data.Write(MemoryMarshal.AsBytes(image.Payload.Span));
             entry.Clear();
-            BitConverter.TryWriteBytes(entry, checked(_offset + document.Lines.Span[bounds.Row].Start));
+            BitConverter.TryWriteBytes(entry, offset);
             BitConverter.TryWriteBytes(entry[8..], bounds.Column);
             BitConverter.TryWriteBytes(entry[12..], bounds.Width);
             BitConverter.TryWriteBytes(entry[16..], bounds.Height);

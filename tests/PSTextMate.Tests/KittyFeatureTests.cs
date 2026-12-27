@@ -129,6 +129,22 @@ public sealed class KittyFeatureTests {
     }
 
     [Fact]
+    public void PlaceholderPager_UsesTheImageDocumentsBackgroundInStreamingHistory() {
+        using var spool = new PagerSpool();
+        HighlightedDocument image = VT.Parse("\u001b_Ga=T,f=100,c=2,r=1;AAAA\u001b\\");
+        image = DocumentPresentation.Prepare(image, new RendererOptions { Background = true });
+        spool.Append(image);
+        var state = new PagerState(spool) { KeepImagesWhole = true, KittyUnicodePlaceholders = true };
+        state.Resize(20, 4);
+        using var frame = new PagerFrame();
+        var terminal = new PlaceholderTerminal();
+        frame.Draw(state, terminal);
+        using var expected = new TextBufferWriter();
+        KittyPlaceholder.WriteRow(expected, 1, 0, 2, image.DefaultStyle.Background);
+        Assert.Contains(expected.ToString(), terminal.Output.ToString());
+    }
+
+    [Fact]
     public void PlaceholderPager_ClipsAndScrollsImagesWithoutRetransmittingAndDeletesOwnedUploads() {
         using var spool = new PagerSpool();
         spool.Append(VT.Parse("\u001b_Ga=T,f=100,c=2,r=4;AAAA\u001b\\"));

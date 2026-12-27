@@ -63,7 +63,7 @@ internal sealed class RemotePager : IDisposable {
         using var parser = new VTParser(_style);
         parser.Append(text);
         _style = parser.CurrentStyle;
-        _history.Append(parser.Build(text));
+        _history.Append(parser.Build(text), TextStyle.Plain);
         Display();
     }
 

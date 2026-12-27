@@ -74,6 +74,15 @@ public sealed class TerminalCapabilitiesTests : IDisposable {
     }
 
     [Fact]
+    public void Probe_PreservesEscapeFollowedByTextBeforeTheKeyboardReply() {
+        const string da1 = "\u001b[?62;4c";
+        const string keyboard = "\u001b[?0u";
+        var terminal = new ScriptedTerminal(da1 + "\u001bq" + keyboard) { MayReplyAfterDa1 = true };
+        Assert.Equal(da1 + keyboard, TerminalQuery.Read(terminal));
+        Assert.Equal("\u001bq", terminal.SavedInput.ToString());
+    }
+
+    [Fact]
     public void Probe_NeverConsumesPendingUserInputOrTypedKeys() {
         var pending = new ScriptedTerminal("x") { KeyPending = true };
         Assert.Equal(string.Empty, TerminalQuery.Read(pending));

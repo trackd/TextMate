@@ -25,6 +25,17 @@ internal sealed class VtKeyboardDecoder {
                 return true;
             }
             _lastInput = Environment.TickCount64;
+            if (_escape.Length == 1 && value is not ('[' or 'O')) {
+                _escape.Clear();
+                if (value == '\u001b') {
+                    _escape.Append(value);
+                    key = CharacterKey('\u001b');
+                }
+                else {
+                    key = CharacterKey(value, alt: true);
+                }
+                return true;
+            }
             _escape.Append(value);
             if (_escape.Length == 1 || _escape.Length == 2 && value is '[' or 'O')
                 continue;

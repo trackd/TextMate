@@ -121,6 +121,18 @@ public sealed class TerminalImageTests {
     }
 
     [Fact]
+    public void Spool_UsesLogicalOffsetsForImagesAfterCrLfLines() {
+        const string text = "a\r\nb\r\nc\r\nd\r\n  \r\nnext";
+        var image = new TerminalImage(2, 1, VT.SixelStart.AsMemory());
+        var document = new HighlightedDocument(text, "plaintext", "DarkPlus", false, [],
+            [new(0, 1, 0, 0), new(3, 1, 0, 0), new(6, 1, 0, 0), new(9, 1, 0, 0), new(12, 2, 0, 0), new(16, 4, 0, 0)],
+            0, text, images: [new(12, image)]);
+        using var spool = new PagerSpool();
+        spool.Append(document);
+        Assert.Equal(new TextBounds(0, 4, 2, 1), spool.GetImageBounds(0));
+    }
+
+    [Fact]
     public void Spool_RetainsTheProtocolOfEachImage() {
         using var spool = new PagerSpool();
         spool.Append(VT.Parse("\u001b_Ga=T,f=100,c=2,r=1;" + PngHeader(8, 8) + ST));

@@ -70,7 +70,9 @@ internal static class TerminalQuery {
                 }
                 if (transport.Read() is not char value)
                     continue;
-                if (sequence.Length == 1 && sequence[0] == '\u001b' && value == '\u001b' && transport.SaveInput("\u001b"))
+                // A user can press Escape and type before the next reply arrives.
+                if (sequence.Length == 1 && value is not ('[' or 'O' or 'P' or ']' or '_' or '^' or 'X')
+                    && transport.SaveInput("\u001b"))
                     sequence.Clear();
                 if (sequence.Length == 0 && value != '\u001b') {
                     if (!transport.SaveInput(value.ToString()))

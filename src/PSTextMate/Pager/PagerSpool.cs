@@ -81,11 +81,11 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
     private static FileStream CreateFile() => new(Path.Combine(Path.GetTempPath(), "textmate-" + Guid.NewGuid().ToString("N")),
         FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read, 4096, FileOptions.DeleteOnClose | FileOptions.RandomAccess);
 
-    internal void Append(HighlightedDocument document) {
+    internal void Append(HighlightedDocument document, TextStyle? defaultStyle = null) {
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_disposed, this);
             AppendImages(document);
-            TextStyle defaults = document.DefaultStyle;
+            TextStyle defaults = defaultStyle ?? document.DefaultStyle;
             int row = 0;
             foreach (HighlightedLine line in document.Lines.Span) {
                 bool imageRow = false;
@@ -121,7 +121,8 @@ internal sealed partial class PagerSpool : IPagerSource, IDisposable {
         }
         using var parser = new VTParser(_style, CellMetrics);
         parser.Append(text);
-        Append(parser.Build(text));
+        // Captured terminal output inherits the terminal's colors, even after an SGR reset.
+        Append(parser.Build(text), TextStyle.Plain);
         _style = parser.CurrentStyle;
     }
 

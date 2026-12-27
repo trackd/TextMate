@@ -72,7 +72,7 @@ public sealed record TerminalCapabilities(string Terminal, bool Sixel, bool Kitt
         }
         if (!CanProbe(cmdlet))
             return null;
-        if (!Console.IsInputRedirected) {
+        if (!paging) {
             Probe(new ConsoleQueryTransport(), window);
             return null;
         }

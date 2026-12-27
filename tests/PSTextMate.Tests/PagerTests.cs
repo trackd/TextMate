@@ -210,6 +210,21 @@ public sealed partial class PagerTests {
     }
 
     [Fact]
+    public void Search_TimeoutInNextWindowClearsSelectionWithoutCrashing() {
+        PagerState state = Create(new string('x', 100001) + "\n" + new string('a', 1000) + "!", width: 100010);
+        state.Handle(Key(ConsoleKey.Oem2, '/'));
+        state.Handle(Key(ConsoleKey.R, control: true));
+        foreach (char character in "x|(a+)+$")
+            state.Handle(Key(ConsoleKey.A, character));
+        state.Handle(Key(ConsoleKey.Enter));
+        Assert.True(state.HitsTruncated);
+        state.Handle(Key(ConsoleKey.N, 'N', shift: true));
+        Assert.Equal("Regex timed out", state.SearchError);
+        Assert.Empty(state.Hits);
+        Assert.Equal(-1, state.SelectedHit);
+    }
+
+    [Fact]
     public void Search_CrossesBoundedWindowsInBothDirections() {
         PagerState state = Create(new string('x', 100001), width: 100010);
         state.SetQuery("x");

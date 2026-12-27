@@ -322,7 +322,14 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
                 FirstWindow();
                 first = 0;
             }
-            SelectedHit = previous ? (first + _hits.Count - 1) % _hits.Count : first % _hits.Count;
+            if (_hits.Count != 0)
+                SelectedHit = previous ? (first + _hits.Count - 1) % _hits.Count : first % _hits.Count;
+        }
+        // A regex timeout can clear the results while loading another window.
+        if (_hits.Count == 0) {
+            SelectedHit = -1;
+            Version++;
+            return;
         }
         SelectMatch(SelectedHit);
     }

@@ -6,6 +6,21 @@ namespace PSTextMate.Tests;
 
 public sealed class StreamingPagerTests {
     [Fact]
+    public void Spool_AnsiResetReturnsToTheSameDefaultsAsPlainInput() {
+        using var spool = new PagerSpool();
+        spool.Append("plain");
+        spool.Append("\u001b[31mred\u001b[0mplain");
+        var state = new PagerState(spool);
+        state.Resize(40, 6);
+        using var output = new TextBufferWriter();
+        PagerFrame.RenderLine(state, 0, output);
+        string plain = output.ToString();
+        output.Clear();
+        PagerFrame.RenderLine(state, 1, output);
+        Assert.EndsWith(plain, output.ToString());
+    }
+
+    [Fact]
     public void Preview_PreservesOpenStyleAcrossPromotionToStreaming() {
         using var spool = new PagerSpool();
         spool.Append("\u001b[31m\u001b]8;;https://example.com\u001b\\before");
