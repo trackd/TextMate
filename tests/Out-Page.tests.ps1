@@ -70,18 +70,27 @@ Describe 'Out-Page' {
         $output | Should -Match '(?s)SECOND-DOCUMENT.*TAIL-MARKER.*\?1049l.*PAGER-FINISHED'
     }
 
-    It 'Interrupts a waiting producer on a Unix pseudoterminal' -Skip:($IsWindows) {
+    It '<Scenario> on a Unix pseudoterminal' -Skip:$IsWindows -TestCases @(
+        @{ Scenario = 'Interrupts a waiting producer'; Navigate = $false }
+        @{ Scenario = 'Reads navigation and search keys'; Navigate = $true }
+    ) {
+        param($Scenario, $Navigate)
         $startInfo = [Diagnostics.ProcessStartInfo]::new('script')
         $startInfo.UseShellExecute = $false
         $startInfo.RedirectStandardInput = $true
         $startInfo.RedirectStandardOutput = $true
         $startInfo.Environment['TextMateTestModule'] = (Resolve-Path (Join-Path $PSScriptRoot '../output/TextMate.psd1')).Path
+        $startInfo.Environment['TextMateTestNavigate'] = $Navigate.ToString()
         $childScript = @'
             $ErrorActionPreference = 'Stop'
             $deviceOption = $IsMacOS ? '-f' : '-F'
             & stty $deviceOption /dev/tty rows 24 cols 80
             Import-Module $env:TextMateTestModule
             try {
+                if ($env:TextMateTestNavigate -eq 'True') {
+                    1..100 | page
+                    return
+                }
                 & {
                     'INTERRUPT-READY'
                     Start-Sleep -Seconds 30
@@ -114,6 +123,9 @@ Describe 'Out-Page' {
         $output = ''
         $replied = $false
         $interrupted = $false
+        $moved = $false
+        $searched = $false
+        $quit = $false
         try {
             while ($true) {
                 $count = $process.StandardOutput.ReadAsync([Memory[char]]::new($buffer), $timeout.Token).GetAwaiter().GetResult()
@@ -125,7 +137,21 @@ Describe 'Out-Page' {
                     $process.StandardInput.Write("`e[?0u`e[?62c")
                     $replied = $true
                 }
-                if (!$interrupted -and $output.Contains('INTERRUPT-READY')) {
+                if ($Navigate) {
+                    if (!$moved -and $output.Contains('1- 21/100')) {
+                        $process.StandardInput.Write('j')
+                        $moved = $true
+                    }
+                    if (!$searched -and $output.Contains('2- 22/100')) {
+                        $process.StandardInput.Write('/')
+                        $searched = $true
+                    }
+                    if (!$quit -and $output.Contains('Search: Enter Apply')) {
+                        $process.StandardInput.Write("`rq")
+                        $quit = $true
+                    }
+                }
+                elseif (!$interrupted -and $output.Contains('INTERRUPT-READY')) {
                     $process.StandardInput.Write([char]3)
                     $interrupted = $true
                 }
@@ -133,7 +159,12 @@ Describe 'Out-Page' {
                     break
                 }
             }
-            $output | Should -Match '(?s)\[\?u.*\?1049h.*INTERRUPT-READY.*\?1049l.*PAGER-FINISHED'
+            if ($Navigate) {
+                $output | Should -Match '(?s)\?1049h.*1- 21/100.*2- 22/100.*Search: Enter Apply.*\?1049l.*PAGER-FINISHED'
+            }
+            else {
+                $output | Should -Match '(?s)\[\?u.*\?1049h.*INTERRUPT-READY.*\?1049l.*PAGER-FINISHED'
+            }
             $output | Should -Not -Match '\[>1u|PAGER-CONTINUED'
         }
         finally {
