@@ -87,7 +87,7 @@ Captured Sixel, Kitty, iTerm2 inline and Good Image one-shot sequences are suppo
 
 Color output adapts to truecolor, 256-color or 16-color terminals. Override detection with `[PSTextMate.Terminal.VT]::ColorDepth` when needed. For terminal image detection and optional conversion, see [images](usage.md#images).
 
-Renderers fill unspecified foreground and background colors from the document's theme, preserving explicit colors and palette references. HTML reserves terminal cell widths for Unicode clusters; set the surrounding page's monospace font size and line height to match your terminal when comparing dimensions.
+Renderers fill unspecified foreground colors from the document's theme and inherit the surrounding background. Use `-Background` on format cmdlets to apply the theme background; explicit colors and palette references are preserved. HTML reserves terminal cell widths for Unicode clusters; set the surrounding page's monospace font size and line height to match your terminal when comparing dimensions.
 
 ## Standalone .NET consumers
 

@@ -1,14 +1,29 @@
 namespace PSTextMate.Commands;
 
 /// <summary>Pages highlighted documents or streams ordinary PowerShell output into disk-backed history.</summary>
-[Cmdlet(VerbsData.Out, "Page")]
+[Cmdlet(VerbsData.Out, "Page", HelpUri = "https://x64.se/TextMate/cmdlets/out-page/")]
 [Alias("page")]
 [OutputType(typeof(void))]
 public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
+    // PowerShell help passes the entire PAGER argument string as a single positional value.
+    [Parameter(ValueFromRemainingArguments = true, DontShow = true, Position = 0)]
+    public PSObject[]? EaterOfArgs { get; set; }
+
+    [Parameter(Mandatory = true, ValueFromPipeline = true)]
+    [AllowNull]
+    public PSObject? InputObject { get; set; }
+
+    [Parameter]
+    [ValidateNotNull]
+    public PagingOptions? PagingOptions { get; set; }
+
     // PSStyle.Instance is process-wide; each formatter must restore the value it actually inherited.
     private static readonly Lock FormatterGate = new();
     private SteppablePipeline? _formatter;
     private StreamingPager? _pager;
+    private PagerSpool? _preview;
+    private RemotePager? _remote;
+    private string? _pendingInput;
     private HighlightedDocument? _pendingDocument;
     private TextStyle _style = TextStyle.Plain;
     private bool _redirected;
@@ -18,17 +33,21 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
     // Set when the user closed the pager while input was still arriving.
     private bool _closed;
 
-    [Parameter(ValueFromRemainingArguments = true, DontShow = true, Position = 0)]
-    public PSObject[]? EaterOfArgs { get; set; }
-
-    [Parameter(Mandatory = true, ValueFromPipeline = true)]
-    [AllowNull]
-    public PSObject? InputObject { get; set; }
+    private bool SkipShortPage => PagingOptions is { QuitIfOneScreen: true, Follow: false };
 
     protected override void BeginProcessing() {
-        _redirected = Console.IsInputRedirected || Console.IsOutputRedirected;
+        if (PagingOptions?.Search is { Length: > PagerState.MaxQueryLength } search)
+            ThrowTerminatingError(new ErrorRecord(new ArgumentException($"Search accepts up to {PagerState.MaxQueryLength} characters."),
+                "PagerSearchTooLong", ErrorCategory.InvalidArgument, search));
+        if (RemotePager.IsRemote(this)) {
+            _remote = new RemotePager(Host.UI, PipelineStopToken, search: PagingOptions?.Search);
+            _width = _remote.Width;
+            return;
+        }
+        _redirected = !PagerTerminal.CanPage();
         // Before the pager thread owns keyboard input: later image sizing only reads the cached result.
-        TerminalCapabilities.Prepare(this);
+        if (!_redirected)
+            _pendingInput = TerminalCapabilities.Prepare(this, paging: true);
         _width = 80;
         try {
             int width = Host.UI.RawUI.WindowSize.Width;
@@ -42,17 +61,19 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
     }
 
     protected override void ProcessRecord() {
-        if (_closed || InputObject?.BaseObject is not { } value)
+        if (_closed)
             return;
         try {
             PipelineStopToken.ThrowIfCancellationRequested();
+            if (InputObject is not { BaseObject: { } value } input)
+                return;
             if (_pendingDocument is { } pending) {
                 _pendingDocument = null;
                 Emit(pending);
             }
             if (OutputRenderer.TryGetDocument(value, out HighlightedDocument? document)) {
                 FlushFormatter();
-                if (!_wrote && !_redirected)
+                if (!_wrote && !_redirected && _remote is null && !SkipShortPage && PagingOptions?.Follow != true)
                     _pendingDocument = document;
                 else
                     Emit(document!);
@@ -62,7 +83,11 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
                 Emit(text);
             }
             else {
-                WriteFormatted(FormatInput(InputObject));
+                WriteFormatted(FormatInput(input));
+            }
+            if (_remote?.Quit == true) {
+                _closed = true;
+                StopUpstreamCommands();
             }
         }
         catch (OperationCanceledException) when (ClosedByUser) {
@@ -77,8 +102,43 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
         }
     }
 
+    private static void WritePreview(PagerState state) {
+        using var buffer = new TextBufferWriter();
+        for (int index = 0; index < state.LineCount; index++) {
+            buffer.Clear();
+            PagerFrame.RenderLine(state, index, buffer);
+            Console.Out.WriteLine(buffer.WrittenSpan);
+        }
+    }
+
+    private PagerSpool Preview() {
+        if (_preview is null) {
+            _preview = new PagerSpool(PipelineStopToken);
+            _preview.SetWidth(PagingOptions?.Wrap == false ? int.MaxValue : Math.Max(1, Console.WindowWidth - 1));
+        }
+        return _preview;
+    }
+
+    private void StartIfFull() {
+        PagerSpool history = _preview!;
+        if (history.ImageCount == 0) {
+            if (history.LineCount < Console.WindowHeight - 2)
+                return;
+            var state = new PagerState(history, PagingOptions);
+            state.Resize(Console.WindowWidth, Console.WindowHeight);
+            if (state.LineCount <= state.ContentRows)
+                return;
+        }
+        StartPager(history);
+    }
+
+    private void StartPager(PagerSpool history) {
+        _pager = new StreamingPager(PipelineStopToken, pendingInput: _pendingInput, history: history, options: PagingOptions);
+        _preview = null;
+    }
+
     // The pager ended while this command was not being stopped: the user quit before the input finished.
-    private bool ClosedByUser => _pager is not null && !PipelineStopToken.IsCancellationRequested;
+    private bool ClosedByUser => _pager?.Quit == true && !PipelineStopToken.IsCancellationRequested;
 
     private void StopUpstreamCommands() {
         if (PipelineControl.CreateStopUpstream(this) is { } stop)
@@ -129,8 +189,15 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
     }
 
     private void Emit(string text) {
-        if (!_redirected) {
-            (_pager ??= new StreamingPager(PipelineStopToken)).Append(text);
+        if (_remote is not null) {
+            _remote.Append(text);
+        }
+        else if (!_redirected && SkipShortPage && _pager is null) {
+            Preview().Append(text);
+            StartIfFull();
+        }
+        else if (!_redirected) {
+            (_pager ??= new StreamingPager(PipelineStopToken, pendingInput: _pendingInput, options: PagingOptions)).Append(text);
         }
         else {
             if (!TerminalText.HasControls(text) && !text.AsSpan().Contains('\t') && !text.AsSpan().Contains('\r')) {
@@ -150,13 +217,24 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
     }
 
     private void Emit(HighlightedDocument document) {
+        if (_remote is not null) {
+            _remote.Append(document);
+            return;
+        }
         int width = _redirected ? _width : Math.Max(1, Console.WindowWidth);
         int height = _redirected ? 0 : Math.Max(1, Console.WindowHeight - 6);
-        document = new TextMateView(document).Layout(Math.Max(1, width - 1), height);
+        var view = new TextMateView(document);
+        // The spool needs logical lines so it can rewrap them when the viewport or wrap mode changes.
+        int layoutWidth = !_redirected && view.CanUnwrap ? int.MaxValue : Math.Max(1, width - 1);
+        document = view.Layout(layoutWidth, height);
         if (_redirected)
             WriteRedirected(document);
+        else if (SkipShortPage && _pager is null) {
+            Preview().Append(document);
+            StartIfFull();
+        }
         else
-            (_pager ??= new StreamingPager(PipelineStopToken)).Append(document);
+            (_pager ??= new StreamingPager(PipelineStopToken, pendingInput: _pendingInput, options: PagingOptions)).Append(document);
         _wrote = true;
     }
 
@@ -171,10 +249,20 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
             if (_closed)
                 return;
             if (_pendingDocument is { } document) {
-                TextPager.Show(document, cancellationToken: PipelineStopToken);
+                if (TextPager.Show(document, default, plainText: false, PipelineStopToken, _pendingInput, PagingOptions))
+                    throw new PipelineStoppedException();
                 _pendingDocument = null;
             }
             FlushFormatter();
+            _remote?.Complete();
+            if (_preview is not null) {
+                var state = new PagerState(_preview, PagingOptions);
+                state.Resize(Console.WindowWidth, Console.WindowHeight);
+                if (state.LineCount <= state.ContentRows && state.ImageCount == 0 && state.FitsWidth())
+                    WritePreview(state);
+                else
+                    StartPager(_preview);
+            }
             _pager?.Complete();
         }
         catch (OperationCanceledException) when (ClosedByUser) {
@@ -200,6 +288,8 @@ public sealed class OutPageCmdlet : PSCmdlet, IDisposable {
         finally {
             _formatter = null;
             try {
+                _remote?.Dispose();
+                _preview?.Dispose();
                 _pager?.Dispose();
             }
             finally {

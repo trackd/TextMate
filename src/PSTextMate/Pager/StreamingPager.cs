@@ -6,23 +6,23 @@ internal sealed class StreamingPager : IDisposable {
     private readonly CancellationTokenSource _stop;
     private readonly Task _worker;
     private System.Runtime.ExceptionServices.ExceptionDispatchInfo? _failure;
-    private TextStyle _style = TextStyle.Plain;
     private int _disposed;
-    private TerminalImageParser.CellMetrics? _cells;
+    private volatile bool _quit;
+    internal bool Quit => _quit;
 
-    // Read once, when the first image sequence arrives. The pager thread owns keyboard input, so this never
-    // queries the terminal: Out-Page probed before the pager started, else the OS cell size or 10x20 is used.
-    private TerminalImageParser.CellMetrics CellMetrics() => _cells ??= TerminalImageParser.CellMetrics.Current(
-        Math.Max(1, Console.WindowWidth), Math.Max(1, Console.WindowHeight));
-
-    internal StreamingPager(CancellationToken cancellationToken, IPagerTerminal? terminal = null) {
+    internal StreamingPager(CancellationToken cancellationToken, IPagerTerminal? terminal = null, string? pendingInput = null,
+        PagerSpool? history = null, PagingOptions? options = null) {
         _stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _spool = new PagerSpool(_stop.Token);
+        _spool = history ?? new PagerSpool(_stop.Token);
         // Retained payloads already passed the image provider's capability check. Do not query input here.
-        terminal ??= new PagerTerminal(captureControlC: false, retainedImages: () => _spool.ImageCount > 0);
+        terminal ??= new PagerTerminal(captureControlC: false, retainedImages: () => _spool.ImageCount > 0, pendingInput: pendingInput);
         _worker = Task.Factory.StartNew(() => {
             try {
-                TerminalPager.Run(new PagerState(_spool), terminal, _stop.Token);
+                var state = new PagerState(_spool, options);
+                TerminalPager.Run(state, terminal, _stop.Token);
+                if (state.Interrupted)
+                    throw new OperationCanceledException();
+                _quit = state.ExitRequested;
             }
             catch (Exception exception) {
                 Volatile.Write(ref _failure, System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception));
@@ -37,16 +37,7 @@ internal sealed class StreamingPager : IDisposable {
     internal void Append(string text) {
         try {
             ThrowIfStopped();
-            if (!TerminalText.HasControls(text) && !text.AsSpan().Contains('\t')) {
-                _spool.Append(text, _style);
-                ThrowIfStopped();
-                return;
-            }
-            using var parser = new VTParser(_style, CellMetrics);
-            parser.Append(text);
-            HighlightedDocument document = parser.Build(text);
-            _style = parser.CurrentStyle;
-            _spool.Append(document);
+            _spool.Append(text);
             ThrowIfStopped();
         }
         catch (OperationCanceledException) {

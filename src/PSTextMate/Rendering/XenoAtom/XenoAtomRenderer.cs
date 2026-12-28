@@ -30,7 +30,11 @@ internal sealed class XenoAtomRenderer : IOutputRenderer {
             text = builder.ToString();
         }
         var defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
-        Style defaultStyle = Style.None.WithForeground(ToColor(defaults.Foreground)).WithBackground(ToColor(defaults.Background));
+        if (!document.LayoutOptions.Background)
+            defaults = defaults with { Background = -1 };
+        Style defaultStyle = Style.None.WithForeground(ToColor(defaults.Foreground));
+        if (defaults.Background >= 0)
+            defaultStyle = defaultStyle.WithBackground(ToColor(defaults.Background));
         // Include uncovered text and number gutters without allocating an intermediate run collection.
         int runCount = ranges.Length, cursor = 0, lineIndex = 0;
         foreach (StyledRange range in ranges) {
@@ -55,7 +59,9 @@ internal sealed class XenoAtomRenderer : IOutputRenderer {
             if (start > cursor)
                 runs[runIndex++] = new(cursor, start - cursor, defaultStyle);
             var resolved = range.Style.ResolveDefaults(defaults);
-            Style style = Style.None.WithForeground(ToColor(resolved.Foreground)).WithBackground(ToColor(resolved.Background));
+            Style style = Style.None.WithForeground(ToColor(resolved.Foreground));
+            if (resolved.Background >= 0)
+                style = style.WithBackground(ToColor(resolved.Background));
             TextStyle decoration = TextStyle.None;
             if ((range.Style.Decoration & TextDecoration.Bold) != 0)
                 decoration |= TextStyle.Bold;

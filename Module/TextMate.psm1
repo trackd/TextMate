@@ -44,7 +44,7 @@ if ($isReload) {
 }
 
 $consoleEncoding = [Console]::OutputEncoding
-if (-not [Console]::IsOutputRedirected -and $consoleEncoding.CodePage -ne 65001) {
+if ($Host.Name -ne 'ServerRemoteHost' -and -not [Console]::IsOutputRedirected -and $consoleEncoding.CodePage -ne 65001) {
     Write-Warning (
         "TextMate detected non-UTF-8 console output encoding '$($consoleEncoding.WebName)' (code page $($consoleEncoding.CodePage)). " +
         'Unicode characters, icons, and borders may be degraded. Add this to your PowerShell profile ($PROFILE), before importing TextMate: ' +

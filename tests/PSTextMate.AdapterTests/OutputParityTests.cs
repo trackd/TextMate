@@ -124,6 +124,8 @@ public sealed class OutputParityTests {
 
     private static Snapshot Model(HighlightedDocument document) {
         NeutralStyle defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
+        if (!document.LayoutOptions.Background)
+            defaults = defaults with { Background = -1 };
         NeutralStyle[] styles = [.. Enumerable.Repeat(defaults, document.Text.Length)];
         foreach (StyledRange range in document.Ranges.Span) {
             NeutralStyle style = range.Style with {

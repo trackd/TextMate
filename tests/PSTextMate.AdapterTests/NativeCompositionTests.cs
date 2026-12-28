@@ -26,11 +26,13 @@ public sealed class NativeCompositionTests {
         var spectre = (IRenderable)new Spectre.SpectreRenderer().Render(document, default);
         Segment segment = Assert.Single(spectre.Render(options, 80));
         Assert.Equal(new global::Spectre.Console.Color((byte)(foreground >> 16), (byte)(foreground >> 8), (byte)foreground), segment.Style.Foreground);
-        Assert.Equal(new global::Spectre.Console.Color((byte)(background >> 16), (byte)(background >> 8), (byte)background), segment.Style.Background);
+        Assert.Equal(global::Spectre.Console.Color.Default, segment.Style.Background);
         var visual = (TextMateVisual)new XenoAtomRenderer().Render(document, default);
         StyledRun run = Assert.Single(visual.Paragraph.Runs);
         Assert.Equal((0, document.Text.Length), (run.Start, run.Length));
-        Assert.True(run.Style.TryGetBackground(out var actual));
+        Assert.False(run.Style.TryGetBackground(out _));
+        var themed = (TextMateVisual)new XenoAtomRenderer().Render(document, new RendererOptions { Background = true });
+        Assert.True(Assert.Single(themed.Paragraph.Runs).Style.TryGetBackground(out var actual));
         Assert.Equal(global::XenoAtom.Terminal.UI.Color.Rgb((byte)(background >> 16), (byte)(background >> 8), (byte)background), actual);
     }
 
@@ -43,13 +45,12 @@ public sealed class NativeCompositionTests {
         Segment plain = Assert.Single(spectre.Render(options, 80).Where(segment => segment.Text == "plain"));
         Segment explicitSegment = Assert.Single(spectre.Render(options, 80).Where(segment => segment.Text == "explicit"));
         Assert.Equal(new global::Spectre.Console.Color(0xd4, 0xd4, 0xd4), plain.Style.Foreground);
-        Assert.Equal(new global::Spectre.Console.Color(0x1e, 0x1e, 0x1e), plain.Style.Background);
+        Assert.Equal(global::Spectre.Console.Color.Default, plain.Style.Background);
         Assert.Equal(new global::Spectre.Console.Color(1, 2, 3), explicitSegment.Style.Background);
         Assert.Equal(global::Spectre.Console.Color.FromInt32(196), explicitSegment.Style.Foreground);
         var visual = (TextMateVisual)new XenoAtomRenderer().Render(document, default);
         StyledRun first = visual.Paragraph.Runs[0];
-        Assert.True(first.Style.TryGetBackground(out var background));
-        Assert.Equal(global::XenoAtom.Terminal.UI.Color.Rgb(0x1e, 0x1e, 0x1e), background);
+        Assert.False(first.Style.TryGetBackground(out var background));
         StyledRun last = visual.Paragraph.Runs[^1];
         Assert.True(last.Style.TryGetBackground(out background));
         Assert.Equal(global::XenoAtom.Terminal.UI.Color.Rgb(1, 2, 3), background);

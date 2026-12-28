@@ -5,6 +5,8 @@ namespace PSTextMate.Rendering;
 
 /// <summary>Settings shared with optional renderers without referencing their framework types.</summary>
 public readonly record struct RendererOptions(bool Alternate = false, string? BaseDirectory = null, int Width = 80, bool? ConstrainWidth = null, int Height = 0) {
+    /// <summary>Apply the theme background to text without an explicit background.</summary>
+    public bool Background { get; init; }
     internal bool SuppressImages { get; init; }
 }
 

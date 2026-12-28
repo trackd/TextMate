@@ -45,6 +45,7 @@ roslynator_analyzers.enabled_by_default = true
 
 # Set severity for a specific analyzer
 # dotnet_diagnostic.<ANALYZER_ID>.severity = default|none|silent|suggestion|warning|error
+dotnet_diagnostic.SYSLIB1045.severity = error
 
 # Enable/disable all refactorings
 roslynator_refactorings.enabled = true

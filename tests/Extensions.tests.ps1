@@ -43,12 +43,12 @@ Describe 'Runtime highlighting registration' {
     It 'Registers custom theme names and freezes styles in existing documents' {
         Add-TextMateLanguage -Path $grammarFile -Name $languageName
         Add-TextMateTheme -Path $themeFile -Name $themeName -PassThru | Should -BeExactly $themeName
-        $old = 'probe' | Format-TextMate -Language $languageName -Theme $themeName
+        $old = 'probe' | Format-TextMate -Language $languageName -Theme $themeName -Background
         $old.Theme | Should -BeExactly $themeName
         $old.Ranges.ToArray()[0].Style.Foreground | Should -Be 0xFF0000
         $before = $old.ToHtml()
         Add-TextMateTheme -Path $updatedThemeFile -Name $themeName -Force
-        $new = 'probe' | Format-TextMate -Language $languageName -Theme $themeName
+        $new = 'probe' | Format-TextMate -Language $languageName -Theme $themeName -Background
         $new.Ranges.ToArray()[0].Style.Foreground | Should -Be 0x00FF00
         $old.ToHtml() | Should -BeExactly $before
         $old.ToHtml() | Should -Match 'background-color:#101112'

@@ -5,7 +5,7 @@ namespace PSTextMate.Commands;
 /// Cmdlet for displaying syntax-highlighted text using TextMate grammars.
 /// Supports both string input and file processing with theme customization.
 /// </summary>
-[Cmdlet(VerbsCommon.Format, "TextMate", DefaultParameterSetName = "Default")]
+[Cmdlet(VerbsCommon.Format, "TextMate", DefaultParameterSetName = "Default", HelpUri = "https://x64.se/TextMate/cmdlets/format-textmate/")]
 [Alias("Show-TextMate", "ftm")]
 [OutputType(typeof(HighlightedDocument), typeof(string))]
 [OutputType("PSTextMate.Spectre.TextMateRenderable", "PSTextMate.XenoAtom.TextMateVisual")]

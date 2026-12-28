@@ -84,6 +84,8 @@ internal sealed class TextMateRenderable : IRenderable, ITextMateOutput {
 
     private IEnumerable<Segment> BuildSegments(HighlightedDocument document, int maxWidth) {
         NeutralStyle defaults = SyntaxHighlighter.GetDefaultStyle(document.Theme, document.Catalog);
+        if (!document.LayoutOptions.Background)
+            defaults = defaults with { Background = -1 };
         Style defaultStyle = GetStyle(defaults);
         for (int index = 0; index < document.LineCount; index++) {
             HighlightedLine line = document.Lines.Span[index];

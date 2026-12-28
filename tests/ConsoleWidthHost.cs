@@ -11,6 +11,10 @@ public sealed class TextMateWidthHost : PSHost {
     private readonly WidthUI _ui = new();
     public string Output => _ui.Output.ToString();
     public void SetWidth(int width) => _ui.Raw.WindowSize = new Size(width, 40);
+    public void SetHeight(int height) => _ui.Raw.WindowSize = new Size(80, height);
+    public void AddKey(char character) => _ui.Raw.Keys.Enqueue(character);
+    public int Reads => _ui.Raw.Reads;
+    public string Search { set => _ui.Search = value; }
     public override PSHostUserInterface UI => _ui;
     public override string Name => "TextMate isolated width host";
     public override Version Version => new(1, 0);
@@ -33,7 +37,8 @@ public sealed class TextMateWidthHost : PSHost {
         internal System.Text.StringBuilder Output { get; } = new();
         internal WidthRawUI Raw { get; } = new();
         public override PSHostRawUserInterface RawUI => Raw;
-        public override string ReadLine() => throw new NotSupportedException();
+        internal string Search { get; set; }
+        public override string ReadLine() => Search ?? throw new NotSupportedException();
         public override SecureString ReadLineAsSecureString() => throw new NotSupportedException();
         public override void Write(string value) {
             Output.Append(value);
@@ -80,7 +85,14 @@ public sealed class TextMateWidthHost : PSHost {
         public override void FlushInputBuffer() {
 
         }
-        public override KeyInfo ReadKey(ReadKeyOptions options) => throw new NotSupportedException();
+        internal Queue<char> Keys { get; } = new();
+        internal int Reads { get; private set; }
+        public override KeyInfo ReadKey(ReadKeyOptions options) {
+            Reads++;
+            if (!Keys.TryDequeue(out char character))
+                throw new NotSupportedException();
+            return new KeyInfo(0, character, 0, true);
+        }
         public override BufferCell[,] GetBufferContents(Rectangle rectangle) => throw new NotSupportedException();
         public override void SetBufferContents(Coordinates origin, BufferCell[,] contents) => throw new NotSupportedException();
         public override void SetBufferContents(Rectangle rectangle, BufferCell fill) => throw new NotSupportedException();

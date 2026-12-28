@@ -6,7 +6,7 @@ namespace PSTextMate.Commands;
 /// Provides validation functionality to check compatibility before processing.
 /// </summary>
 [OutputType(typeof(bool))]
-[Cmdlet(VerbsDiagnostic.Test, "TextMate", DefaultParameterSetName = "FileSet")]
+[Cmdlet(VerbsDiagnostic.Test, "TextMate", DefaultParameterSetName = "FileSet", HelpUri = "https://x64.se/TextMate/cmdlets/test-textmate/")]
 public sealed class TestTextMateCmdlet : PSCmdlet {
     /// <summary>
     /// File extension to test for support (e.g., '.ps1').

@@ -21,6 +21,10 @@ Describe 'Help for <Name>' -ForEach $commands {
         ($help.Description.Text -join '') | Should -Not -BeNullOrEmpty
     }
 
+    It 'Has the command online help URL' {
+        $command.HelpUri | Should -BeExactly "https://x64.se/TextMate/cmdlets/$($Name.ToLowerInvariant())/"
+    }
+
     It 'Has at least two explained examples' {
         $examples = @($help.Examples.Example)
         $examples.Count | Should -BeGreaterOrEqual 2

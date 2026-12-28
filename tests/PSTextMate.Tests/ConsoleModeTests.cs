@@ -4,6 +4,17 @@ namespace PSTextMate.Tests;
 
 public sealed class ConsoleModeTests {
     [Fact]
+    public void StreamingKeyboard_LeavesCtrlCForPowerShellAndRestoresOriginalModes() {
+        var api = new FakeModes();
+        uint original = api.Input;
+        using (var scope = new ConsoleModeLease(api, processControlC: true)) {
+            Assert.Equal(1u, api.Input & 1);
+            Assert.Equal(0u, api.Input & 0x0246u);
+        }
+        Assert.Equal(original, api.Input);
+    }
+
+    [Fact]
     public void Lease_RestoresEveryEntryBitAndUsesKeyRecordInputInsteadOfRawVt() {
         var api = new FakeModes();
         uint input = api.Input;

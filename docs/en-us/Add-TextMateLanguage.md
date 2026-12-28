@@ -1,7 +1,7 @@
 ---
 external help file: PSTextMate.dll-Help.xml
 Module Name: TextMate
-online version: https://github.com/trackd/TextMate/blob/main/docs/en-us/Add-TextMateLanguage.md
+online version: https://x64.se/TextMate/cmdlets/add-textmatelanguage/
 schema: 2.0.0
 ---
 

@@ -6,7 +6,7 @@ namespace PSTextMate.Commands;
 /// Returns detailed information about available grammars and extensions.
 /// </summary>
 [OutputType(typeof(Language))]
-[Cmdlet(VerbsCommon.Get, "TextMateGrammar")]
+[Cmdlet(VerbsCommon.Get, "TextMateGrammar", HelpUri = "https://x64.se/TextMate/cmdlets/get-textmategrammar/")]
 public sealed class GetTextMateGrammarCmdlet : PSCmdlet {
     /// <summary>
     /// Finalizes processing and outputs all supported languages.
