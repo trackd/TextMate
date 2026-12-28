@@ -26,8 +26,8 @@ internal sealed class RemotePager : IDisposable {
     internal int Width => _state.Width;
 
     // Start-Job uses the out-of-process server. SSH remoting uses -sshs and can read keys.
-    private static readonly bool IsBackgroundJob = Environment.GetCommandLineArgs().Skip(1).Any(argument =>
-        argument.Equals("-s", StringComparison.OrdinalIgnoreCase) || argument.Equals("-servermode", StringComparison.OrdinalIgnoreCase));
+    private static readonly bool IsBackgroundJob = ((ReadOnlySpan<string>)Environment.GetCommandLineArgs())[1..]
+        .ContainsAny(["-s", "-servermode"], StringComparer.OrdinalIgnoreCase);
 
     internal static bool IsRemote(PSCmdlet cmdlet) =>
         cmdlet.Host.Name == "ServerRemoteHost" && cmdlet.SessionState.PSVariable.GetValue("PSSenderInfo") is PSSenderInfo;
