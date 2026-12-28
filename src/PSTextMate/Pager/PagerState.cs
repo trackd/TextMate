@@ -56,6 +56,8 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
     internal bool Interrupted { get; private set; }
     internal bool Editing { get; private set; }
     internal bool Help { get; private set; }
+    internal int HelpTop { get; private set; }
+    private int LastHelpRow => Math.Max(0, PagerFrame.HelpLineCount - ContentRows);
     internal string Query { get; private set; } = options?.Search ?? string.Empty;
     internal int SelectedHit { get; private set; } = -1;
     internal IReadOnlyList<PagerHit> Hits => _hits;
@@ -72,6 +74,7 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
             bool changedWidth = reflow || _width != width;
             _width = width;
             Height = height;
+            HelpTop = Math.Min(HelpTop, LastHelpRow);
             Document ??= SyntaxHighlighter.PlainText(string.Empty);
             _source.SetWidth(LayoutWidth);
             if (changedWidth) {
@@ -91,6 +94,7 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
         bool widthChanged = reflow || _width != width;
         _width = width;
         Height = height;
+        HelpTop = Math.Min(HelpTop, LastHelpRow);
         if (widthChanged || previous is null || view is TextMateView) {
             Document = view is TextMateView textView
                 ? textView.Layout(LayoutWidth, Math.Max(1, Height - FooterRows - (Height >= 7 ? 3 : 0)))
@@ -154,6 +158,10 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
 
     internal void Handle(ConsoleKeyInfo key) {
         _selectFirstMatch = false;
+        // AltGr produces text with Ctrl+Alt on Windows. Do not interpret its physical key as a shortcut.
+        const ConsoleModifiers AltGr = ConsoleModifiers.Control | ConsoleModifiers.Alt;
+        if ((key.Modifiers & AltGr) == AltGr && !char.IsControl(key.KeyChar))
+            key = new ConsoleKeyInfo(key.KeyChar, default, false, false, false);
         bool control = (key.Modifiers & ConsoleModifiers.Control) != 0;
         if (control && key.Key == ConsoleKey.C) {
             Interrupted = true;
@@ -167,6 +175,11 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
             return;
         }
         if (Help) {
+            if (key.Key is ConsoleKey.UpArrow or ConsoleKey.DownArrow) {
+                HelpTop = Math.Clamp(HelpTop + (key.Key == ConsoleKey.UpArrow ? -1 : 1), 0, LastHelpRow);
+                Version++;
+                return;
+            }
             Help = false;
             Version++;
             if (key.Key is ConsoleKey.Q)
@@ -189,6 +202,7 @@ internal sealed partial class PagerState(ITextRenderable view, PagingOptions? op
         }
         if (key.KeyChar == '?') {
             Help = true;
+            HelpTop = 0;
             Version++;
             return;
         }

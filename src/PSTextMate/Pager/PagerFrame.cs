@@ -4,7 +4,7 @@ namespace PSTextMate.Pager;
 internal sealed partial class PagerFrame : IDisposable {
     private static readonly TextStyle PositionStyle = TextStyle.Plain.WithDecoration(TextDecoration.Bold);
     private static readonly string[] HelpLines = [
-        "TextMate pager", "", "↑ / ↓, j / k       One line", "PgUp / PgDn        One page",
+        "TextMate pager    ↑ / ↓ scroll, other keys return", "", "↑ / ↓, j / k       One line", "PgUp / PgDn        One page",
         "Space / l          Next page", "b / h              Previous page", "Ctrl+U / Ctrl+D    Half page",
         "Home / End, g / G  First / last page", "/ or Ctrl+F        Edit search",
         "n / N              Next / previous match", "F                  Follow arriving output",
@@ -14,9 +14,9 @@ internal sealed partial class PagerFrame : IDisposable {
         "[ / ]              Previous / next section", "p                  Pin first row",
         "w, ← / →           Toggle wrap, scroll horizontally",
         "Ctrl+B             Search backward", "Ctrl+R / Ctrl+S    Regex / smart case while editing",
-        "↑ / ↓ in search    Search history", "v / s              Select from top / save to a new file",
-        "Press any key to return."
+        "↑ / ↓ in search    Search history", "v / s              Select from top / save to a new file"
     ];
+    internal static int HelpLineCount => HelpLines.Length;
     private readonly Dictionary<int, int> _rows = [];
     private readonly TextBufferWriter _row = new();
     private readonly TextBufferWriter _keys = new();
@@ -83,7 +83,8 @@ internal sealed partial class PagerFrame : IDisposable {
         _frame.Clear();
         for (int row = 0; row < state.ContentRows; row++) {
             if (state.Help) {
-                UpdateRow(row + state.SearchRows, row < HelpLines.Length ? Clip(HelpLines[row], state.Width) : []);
+                int helpRow = state.HelpTop + row;
+                UpdateRow(row + state.SearchRows, helpRow < HelpLines.Length ? Clip(HelpLines[helpRow], state.Width) : []);
             }
             else {
                 int line = row < state.HeaderRows ? 0 : state.Top + row - state.HeaderRows;

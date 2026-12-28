@@ -494,6 +494,43 @@ public sealed partial class PagerTests {
     }
 
     [Fact]
+    public void Help_ScrollsIndependentlyAndClampsAfterResizing() {
+        PagerState state = Create(width: 80, height: 24);
+        state.Handle(Key(ConsoleKey.PageDown));
+        int top = state.Top;
+        state.Handle(Key(ConsoleKey.Oem2, '?'));
+        for (int i = 0; i < 10; i++)
+            state.Handle(Key(ConsoleKey.DownArrow));
+        Assert.True(state.Help);
+        Assert.Equal(PagerFrame.HelpLineCount - state.ContentRows, state.HelpTop);
+        var terminal = new FakeTerminal { Width = 80, Height = 24 };
+        using var frame = new PagerFrame();
+        frame.Draw(state, terminal);
+        Assert.Contains("save to a new file", terminal.Output.ToString());
+        state.Handle(Key(ConsoleKey.UpArrow));
+        Assert.Equal(PagerFrame.HelpLineCount - state.ContentRows - 1, state.HelpTop);
+        state.Resize(80, 40);
+        Assert.Equal(0, state.HelpTop);
+        state.Handle(Key(ConsoleKey.Escape));
+        Assert.False(state.Help);
+        Assert.Equal(top, state.Top);
+    }
+
+    [Fact]
+    public void AltGr_InsertsTextInSearchAndSaveWithoutTriggeringControlShortcuts() {
+        PagerState state = Create();
+        var altGr = new ConsoleKeyInfo('@', ConsoleKey.Q, false, true, true);
+        state.Handle(Key(ConsoleKey.Oem2, '/'));
+        state.Handle(altGr);
+        Assert.Equal("@", state.Input.ToString());
+        state.Handle(Key(ConsoleKey.Escape));
+        state.Handle(Key(ConsoleKey.S, 's'));
+        state.Handle(altGr);
+        Assert.True(state.Saving);
+        Assert.Equal("@", state.Input.ToString());
+    }
+
+    [Fact]
     public void HelpAndControlC_WorkWithoutCommittingSearchInput() {
         PagerState state = Create();
         state.Handle(Key(ConsoleKey.Oem2, '?', shift: true));

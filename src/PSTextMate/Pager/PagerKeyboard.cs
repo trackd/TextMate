@@ -73,10 +73,22 @@ internal sealed partial class WindowsKeyboard : PagerKeyboard {
 
     internal override bool HasInput {
         get {
-            uint result = WaitForSingleObject(_input, 0);
-            if (result != 0 && result != 258)
-                throw Failure();
-            return result == 0;
+            if (_repeats > 0)
+                return true;
+            // A release or resize can be queued when the command starts. Leave real keys in the console.
+            while (true) {
+                uint result = WaitForSingleObject(_input, 0);
+                if (result == 258)
+                    return false;
+                if (result != 0 || PeekConsoleInput(_input, out InputRecord record, 1, out uint count) == 0)
+                    throw Failure();
+                if (count == 0)
+                    return false;
+                if (record is { Type: 1, KeyDown: not 0, VirtualKey: not (16 or 17 or 18) })
+                    return true;
+                if (ReadConsoleInput(_input, out _, 1, out _) == 0)
+                    throw Failure();
+            }
         }
     }
 
@@ -87,21 +99,16 @@ internal sealed partial class WindowsKeyboard : PagerKeyboard {
             return true;
         }
         key = default;
-        // A console input handle is signaled for any record, including key releases and resize events.
-        // Consume one record per wait so a release never causes a blocking read.
-        for (int count = 0; count < 32; count++) {
-            if (!HasInput)
-                return false;
-            if (ReadConsoleInput(_input, out InputRecord record, 1, out uint read) == 0)
-                throw Failure();
-            if (read == 0 || record.Type != 1 || record.KeyDown == 0 || record.VirtualKey is 16 or 17 or 18)
-                continue;
-            _repeats = Math.Max(0, record.RepeatCount - 1);
-            key = _lastKey = new ConsoleKeyInfo((char)record.Character, (ConsoleKey)record.VirtualKey,
-                (record.Modifiers & 0x10) != 0, (record.Modifiers & 3) != 0, (record.Modifiers & 12) != 0);
-            return true;
-        }
-        return false;
+        if (!HasInput)
+            return false;
+        if (ReadConsoleInput(_input, out InputRecord record, 1, out uint read) == 0)
+            throw Failure();
+        if (read == 0)
+            return false;
+        _repeats = Math.Max(0, record.RepeatCount - 1);
+        key = _lastKey = new ConsoleKeyInfo((char)record.Character, (ConsoleKey)record.VirtualKey,
+            (record.Modifiers & 0x10) != 0, (record.Modifiers & 3) != 0, (record.Modifiers & 12) != 0);
+        return true;
     }
 
     public override void Dispose() {
@@ -130,6 +137,9 @@ internal sealed partial class WindowsKeyboard : PagerKeyboard {
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     private static partial uint WaitForSingleObject(SafeFileHandle handle, uint timeout);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "PeekConsoleInputW", SetLastError = true)]
+    private static partial int PeekConsoleInput(SafeFileHandle handle, out InputRecord record, uint count, out uint read);
 
     [LibraryImport("kernel32.dll", EntryPoint = "ReadConsoleInputW", SetLastError = true)]
     private static partial int ReadConsoleInput(SafeFileHandle handle, out InputRecord record, uint count, out uint read);

@@ -48,7 +48,9 @@ internal sealed class PagerTerminal(TerminalGraphics graphics = default, bool ca
         _output = Console.OpenStandardOutput();
         if (_keyboard is null)
             Console.TreatControlCAsInput = captureControlC;
-        _kittyKeyboard = _keyboard?.UsesVt == true && TerminalCapabilities.Current.KittyKeyboardSupport != CapabilitySupport.Unsupported;
+        // A streaming producer may be blocked between writes. Keep Ctrl+C as an OS signal.
+        _kittyKeyboard = captureControlC && _keyboard?.UsesVt == true
+            && TerminalCapabilities.Current.KittyKeyboardSupport != CapabilitySupport.Unsupported;
         VT.EnterPager(Console.Out, _kittyKeyboard);
         Flush();
     }

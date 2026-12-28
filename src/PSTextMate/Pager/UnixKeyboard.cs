@@ -71,6 +71,10 @@ internal sealed partial class UnixKeyboard : PagerKeyboard {
 
     internal override bool HasInput {
         get {
+            if (_pending)
+                return true;
+            if (OperatingSystem.IsMacOS())
+                return SelectInput();
             var descriptor = new PollDescriptor { File = _input.DangerousGetHandle().ToInt32(), Events = 1 };
             int ready = Poll(ref descriptor, 1, 0);
             if (ready == 0 || ready < 0 && Marshal.GetLastPInvokeError() == 4)
@@ -79,6 +83,21 @@ internal sealed partial class UnixKeyboard : PagerKeyboard {
                 throw new IOException("Unable to poll the terminal keyboard.");
             return true;
         }
+    }
+
+    // Darwin's fd_set holds 1024 descriptors in 32-bit words. Use select for terminal devices.
+    private bool SelectInput() {
+        int file = _input.DangerousGetHandle().ToInt32();
+        Span<int> set = stackalloc int[32];
+        if ((uint)file >= set.Length * 32)
+            throw new IOException("Terminal descriptor is outside the select range.");
+        set.Clear();
+        set[file / 32] = 1 << (file % 32);
+        TimeValue timeout = default;
+        int ready = Select(file + 1, ref MemoryMarshal.GetReference(set), 0, 0, ref timeout);
+        if (ready < 0 && Marshal.GetLastPInvokeError() != 4)
+            throw new IOException("Unable to poll the terminal keyboard.");
+        return ready > 0;
     }
 
     internal override char? ReadCharacter() {
@@ -105,6 +124,12 @@ internal sealed partial class UnixKeyboard : PagerKeyboard {
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct TimeValue {
+        internal nint Seconds;
+        internal int Microseconds;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct PollDescriptor {
         internal int File;
         internal short Events;
@@ -123,6 +148,8 @@ internal sealed partial class UnixKeyboard : PagerKeyboard {
     private static partial int GetProcessGroup();
     [LibraryImport("libc", EntryPoint = "poll", SetLastError = true)]
     private static partial int Poll(ref PollDescriptor descriptor, nuint count, int timeout);
+    [LibraryImport("libc", EntryPoint = "select", SetLastError = true)]
+    private static partial int Select(int count, ref int readSet, nint writeSet, nint errorSet, ref TimeValue timeout);
     [LibraryImport("libc", EntryPoint = "read", SetLastError = true)]
     private static partial nint Read(SafeFileHandle input, out byte value, nuint count);
 }

@@ -1,3 +1,46 @@
+Describe 'TextMate paging in a background job' {
+    It 'Delivers every line to the receiving host without a key prompt' {
+        if (-not ('TextMateWidthHost' -as [type])) {
+            Add-Type -Path (Join-Path $PSScriptRoot 'ConsoleWidthHost.cs')
+        }
+        $moduleFile = (Resolve-Path (Join-Path $PSScriptRoot '../output/TextMate.psd1')).Path
+        $testHost = [TextMateWidthHost]::new()
+        $testHost.SetHeight(8)
+        $runspace = [runspacefactory]::CreateRunspace($testHost)
+        $command = [powershell]::Create()
+        try {
+            $runspace.Open()
+            $command.Runspace = $runspace
+            $null = $command.AddScript({
+                param($moduleFile)
+                $job = Start-Job -ArgumentList $moduleFile -ScriptBlock {
+                    param($moduleFile)
+                    Import-Module $moduleFile -ErrorAction Stop
+                    1..100 | ForEach-Object { "line $_" } | Out-Page
+                }
+                try {
+                    $null = Wait-Job -Job $job -Timeout 15
+                    if ($job.State -ne 'Completed') {
+                        throw "Pager job ended in state $($job.State)"
+                    }
+                    Receive-Job -Job $job -ErrorAction Stop
+                }
+                finally {
+                    Remove-Job -Job $job -Force
+                }
+            }.ToString()).AddArgument($moduleFile)
+            $null = $command.Invoke()
+            $command.HadErrors | Should -BeFalse
+            $testHost.Reads | Should -Be 0
+            $testHost.Output.Trim() -split '\r?\n' | Should -Be @(1..100 | ForEach-Object { "line $_" })
+        }
+        finally {
+            $command.Dispose()
+            $runspace.Dispose()
+        }
+    }
+}
+
 Describe 'TextMate paging over PSRP' -Skip:(-not $IsWindows) {
     BeforeAll {
         if (-not ('TextMateWidthHost' -as [type])) {

@@ -70,12 +70,21 @@ Describe 'Out-Page' {
         $output | Should -Match '(?s)SECOND-DOCUMENT.*TAIL-MARKER.*\?1049l.*PAGER-FINISHED'
     }
 
-    It 'Stops the calling script when Kitty sends Ctrl+C during streaming' -Skip:(-not $IsWindows) {
-        $output = Invoke-IsolatedPager -Kitty -QuitOnText 'INTERRUPT-READY' -Keys "`e[99;5u" -Command @'
+    It 'Interrupts a waiting producer on a Unix pseudoterminal' -Skip:($IsWindows) {
+        $startInfo = [Diagnostics.ProcessStartInfo]::new('script')
+        $startInfo.UseShellExecute = $false
+        $startInfo.RedirectStandardInput = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.Environment['TextMateTestModule'] = (Resolve-Path (Join-Path $PSScriptRoot '../output/TextMate.psd1')).Path
+        $childScript = @'
+            $ErrorActionPreference = 'Stop'
+            $deviceOption = $IsMacOS ? '-f' : '-F'
+            & stty $deviceOption /dev/tty rows 24 cols 80
+            Import-Module $env:TextMateTestModule
             try {
                 & {
                     'INTERRUPT-READY'
-                    Start-Sleep -Milliseconds 500
+                    Start-Sleep -Seconds 30
                     'next'
                 } | Out-Page
                 'PAGER-CONTINUED'
@@ -84,8 +93,82 @@ Describe 'Out-Page' {
                 [Console]::WriteLine('PAGER-FINISHED')
             }
 '@
-        $output | Should -Match '(?s)\[>1u.*INTERRUPT-READY.*\[<u.*PAGER-FINISHED'
+        $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childScript))
+        $executable = Join-Path $PSHOME 'pwsh'
+        $startInfo.ArgumentList.Add('-q')
+        if ($IsMacOS) {
+            $startInfo.ArgumentList.Add('/dev/null')
+            $startInfo.ArgumentList.Add($executable)
+            $startInfo.ArgumentList.Add('-NoProfile')
+            $startInfo.ArgumentList.Add('-EncodedCommand')
+            $startInfo.ArgumentList.Add($encodedCommand)
+        }
+        else {
+            $startInfo.ArgumentList.Add('-c')
+            $startInfo.ArgumentList.Add("`"$executable`" -NoProfile -EncodedCommand $encodedCommand")
+            $startInfo.ArgumentList.Add('/dev/null')
+        }
+        $process = [Diagnostics.Process]::Start($startInfo)
+        $timeout = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(15))
+        $buffer = [char[]]::new(2048)
+        $output = ''
+        $replied = $false
+        $interrupted = $false
+        try {
+            while ($true) {
+                $count = $process.StandardOutput.ReadAsync([Memory[char]]::new($buffer), $timeout.Token).GetAwaiter().GetResult()
+                if ($count -eq 0) {
+                    break
+                }
+                $output += [string]::new($buffer, 0, $count)
+                if (!$replied -and $output.Contains("`e[c")) {
+                    $process.StandardInput.Write("`e[?0u`e[?62c")
+                    $replied = $true
+                }
+                if (!$interrupted -and $output.Contains('INTERRUPT-READY')) {
+                    $process.StandardInput.Write([char]3)
+                    $interrupted = $true
+                }
+                if ($output.Contains('PAGER-FINISHED')) {
+                    break
+                }
+            }
+            $output | Should -Match '(?s)\[\?u.*\?1049h.*INTERRUPT-READY.*\?1049l.*PAGER-FINISHED'
+            $output | Should -Not -Match '\[>1u|PAGER-CONTINUED'
+        }
+        finally {
+            if (!$process.HasExited) {
+                $process.Kill($true)
+            }
+            $process.Dispose()
+            $timeout.Dispose()
+        }
+    }
+
+    It 'Stops a waiting producer with Ctrl+C on a Kitty-capable terminal' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -Kitty -QuitOnText 'INTERRUPT-READY' -Keys ([string][char]3) -Command @'
+            try {
+                & {
+                    'INTERRUPT-READY'
+                    Start-Sleep -Seconds 30
+                    'next'
+                } | Out-Page
+                'PAGER-CONTINUED'
+            }
+            finally {
+                [Console]::WriteLine('PAGER-FINISHED')
+            }
+'@
+        $output | Should -Match '(?s)\?1049h.*INTERRUPT-READY.*\?1049l.*PAGER-FINISHED'
+        $output | Should -Not -Match '\[>1u'
         $output | Should -Not -Match 'PAGER-CONTINUED'
+    }
+
+    It 'Uses Kitty keyboard mode for a single document and restores it on exit' -Skip:(-not $IsWindows) {
+        $output = Invoke-IsolatedPager -Kitty -QuitOnText 'Press ? for help' -Keys "`e[113u" -Command @'
+            'Get-Process' | Format-PowerShell | Out-Page
+'@
+        $output | Should -Match '(?s)\[>1u.*Get-Process.*\[<u.*PAGER-FINISHED'
     }
 
     It 'Keeps a short stream on the main screen when requested' -Skip:(-not $IsWindows) {
@@ -190,7 +273,8 @@ Describe 'Out-Page' {
         $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($scriptText))
         $output = [PipedPagerConsole]::Run((Join-Path $PSHOME 'pwsh.exe'), $encodedCommand, $kitty).GetAwaiter().GetResult()
         if ($kitty) {
-            $output | Should -Match '(?s)\[\?u.*\[>1u.*line 1.*line 90.*\[1/1\].*\[<u.*Supported.*PAGER-FINISHED'
+            $output | Should -Match '(?s)\[\?u.*\?1049h.*line 1.*line 90.*\[1/1\].*\?1049l.*Supported.*PAGER-FINISHED'
+            $output | Should -Not -Match '\[>1u'
         }
         else {
             $output | Should -Match '(?s)\[\?u.*\?1049h.*line 1.*line 90.*\[1/1\].*\?1049l.*Unsupported.*PAGER-FINISHED'

@@ -80,19 +80,18 @@ public static class PipedPagerConsole {
                 pending = pending.Substring(Math.Max(0, pending.Length - 4));
                 string text = output.ToString();
                 if (!quit && quitOnText.Length != 0 && text.IndexOf(quitOnText, promptStart, StringComparison.Ordinal) >= 0) {
-                    keyboard.Write(Encoding.ASCII.GetBytes(keys.Length > 0 ? keys : kitty ? "\u001b[113u" : "q"));
+                    keyboard.Write(Encoding.ASCII.GetBytes(keys.Length > 0 ? keys : "q"));
                     quit = nextPrompt.Length == 0;
                     quitOnText = nextPrompt;
                     nextPrompt = keys = "";
                     promptStart = text.Length;
                 }
                 if (!searched && quitOnText.Length == 0 && text.Contains("Press ? for help") && text.Contains("line 1")) {
-                    string search = kitty ? "\u001b[102;5u\u001b[108uine 90\r" : "/line 90\r";
-                    keyboard.Write(Encoding.ASCII.GetBytes(search));
+                    keyboard.Write(Encoding.ASCII.GetBytes("/line 90\r"));
                     searched = true;
                 }
                 if (!quit && text.Contains("line 90") && text.Contains("[1/1]")) {
-                    keyboard.Write(Encoding.ASCII.GetBytes(kitty ? "\u001b[113u" : "q"));
+                    keyboard.Write(Encoding.ASCII.GetBytes("q"));
                     quit = true;
                 }
                 if (text.Contains("PAGER-FINISHED"))

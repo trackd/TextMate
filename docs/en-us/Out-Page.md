@@ -30,11 +30,13 @@ Out-Page displays pipeline input as it arrives, while the upstream command conti
 
 In an interactive PowerShell remote session, TextMate writes pages through the client host and waits for a key only when another row is ready. Space advances a page, Enter advances one line, b replays the previous page and q or Escape stops paging. Use / to enter a search, n to find the next matching row and N to search retained rows backward. Use ma to mark a page, 'a to return to it and '' to return to the previous jump. If the host cannot read keys, TextMate streams the remaining output. A host that blocks in ReadKey controls when the read returns.
 
+In a Start-Job background job, Out-Page streams output without prompting. Receive-Job displays the lines through the receiving host.
+
 Use the named -PagingOptions parameter to configure the initial view. PowerShell help can use Out-Page or page as its PAGER command. Positional pager arguments are ignored.
 
 When a child PowerShell process receives input through a pipe, Out-Page reads navigation keys from the attached terminal. Redirected output or a missing keyboard produces plain text.
 
-The pager supports the Kitty keyboard protocol and restores the previous keyboard mode on exit. With piped input, TextMate reads terminal replies from the attached keyboard. Windows Terminal supports the protocol starting with stable version 1.25.
+A single highlighted document can use the Kitty keyboard protocol. The pager restores the previous keyboard mode on exit. Streaming uses standard terminal keys so Ctrl+C can interrupt a waiting producer. With piped input, TextMate reads terminal replies from the attached keyboard. Windows Terminal supports the protocol starting with stable version 1.25.
 TextMate documents and their native output wrappers are displayed through the shared presentation model. Other objects use PowerShell formatting before paging. The pager is built into TextMate and does not load Spectre or Fullscreen.
 
 Interactive streams use temporary files for history and a decoded cache limited to 64 source lines and an approximately 4 MiB budget. Temporary history is removed when the session closes. A single TextMate document retains the normal document pager, including its retained graphics. Redirected strings are written immediately as plain text. PowerShell's object formatter can initially buffer objects while choosing table columns.
@@ -64,7 +66,7 @@ Navigation:
 - `/` or Ctrl+F: edit a literal, case-insensitive search. Enter applies; Escape cancels editing.
 - n/N: next/previous occurrence, wrapping at the document boundaries.
 - Ctrl+B starts a backward search. While editing, Ctrl+R toggles regex, Ctrl+S toggles smart case and Up/Down recalls recent queries.
-- c: clear search; ?: show help; q/Escape/Ctrl+C: quit.
+- c: clear search; ?: show help; Up/Down: scroll help; q/Escape/Ctrl+C: quit.
 
 Search supports cursor movement, Home/End, Delete, grapheme-aware Backspace and Ctrl+U to clear the input. Matches are highlighted. The pager responds to resizing while idle, caches visible styled rows and writes only rows that change. It uses an alternate screen and restores terminal input and cursor state when exiting. Redirected output is written as plain text without opening an interactive session.
 
